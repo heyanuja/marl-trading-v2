@@ -1,3 +1,4 @@
 demo.html linguist-generated=true -diff
-examples/study/*.pt binary
+examples/*/*.pt binary
+examples/challenger/summary.json linguist-generated=true
 examples/study/benchmark.json linguist-generated=true
