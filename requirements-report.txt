@@ -1,0 +1,2 @@
+# Only needed to rebuild the six-page brief from demo.html
+reportlab==4.4.10
