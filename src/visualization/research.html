@@ -1,0 +1,61 @@
+    <section id="research" aria-labelledby="research-title" hidden>
+      <div class="page-head">
+        <div><h1 id="research-title">Research results</h1><p>Does a policy trained for delayed orders keep its advantage outside the simulator?</p></div>
+        <div class="tools">
+          <label class="select-wrap scenario-select"><span data-icon="wave"></span><select id="sample" aria-label="Test sample"></select></label>
+          <div class="segments" id="test-timing" role="group" aria-label="Execution timing">
+            <button data-lag="0">Immediate</button><button data-lag="1">1-step delay</button>
+          </div>
+        </div>
+      </div>
+      <div class="grid evidence-grid">
+        <article class="panel comparisons">
+          <div class="panel-head"><h2>Net return per episode</h2><span class="sub">Mean &amp; 95% interval</span></div>
+          <div id="forest"></div>
+          <p class="note" id="sample-note"></p>
+        </article>
+        <aside class="panel takeaway">
+          <div class="eyebrow" id="research-question"></div>
+          <h2 id="finding"></h2>
+          <p id="finding-copy"></p>
+          <div id="evidence-pairs"></div>
+          <button class="text-link" id="try-transfer"></button>
+        </aside>
+      </div>
+      <div class="grid evidence-grid">
+        <article class="panel attribution">
+          <div class="panel-head"><h2>Where did the gap come from?</h2>
+            <label class="select-wrap order"><select id="opponent" aria-label="Regime PPO compared with">
+              <option value="growth">vs. Growth PPO</option><option value="hold">vs. Buy &amp; hold</option>
+              <option value="fixed">vs. Filtered rule</option>
+            </select></label>
+          </div>
+          <p class="note" id="bridge-caption"></p>
+          <div id="bridge"></div>
+          <p id="bridge-detail" aria-live="polite"></p>
+        </article>
+        <article class="panel interventions">
+          <div class="panel-head"><h2>One change at a time</h2></div>
+          <div id="treatment-effects"></div>
+          <button class="text-link" id="study-replay">Replay this market →</button>
+          <a id="history-source" class="text-link" target="_blank" rel="noopener noreferrer" href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_5_ind_port.html" hidden>View the portfolio definitions ↗</a>
+        </article>
+      </div>
+      <article class="panel results-table">
+        <div class="panel-head"><h2>Risk and trading</h2><span class="sub">96 steps per episode</span></div>
+        <div class="table-scroll" id="risk-table" tabindex="0" aria-label="Risk and trading results"></div>
+        <p class="note" id="trading-note"></p>
+      </article>
+      <article class="panel research-design">
+        <div>
+          <h2>How we tested</h2>
+          <p id="design-copy"></p>
+          <p>All seven accounts face the same prices, execution delay and liquidity. Passive holdings include a cash position. Intervals describe variation across price paths for the five fitted populations. The return breakdown is exploratory.</p>
+        </div>
+        <div>
+          <h2>Go deeper</h2>
+          <a href="#benchmarks" class="text-link">Original six-trader study →</a>
+          <a href="#method" class="text-link">How the agents learn →</a>
+        </div>
+      </article>
+    </section>

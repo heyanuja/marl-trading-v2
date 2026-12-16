@@ -12,7 +12,7 @@ import pytest
 from src.environment.market import synthetic_tape
 from src.environment.trading_env import STANDARD, MarketBatch
 from src.experiment import SEATS, Experiment, Training, decide
-from src.visualization.visualize import export_actor, export_tape
+from src.visualization.visualize import export_actor, export_tape, release
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
@@ -64,17 +64,39 @@ def test_browser_matches_native_execution(shared, assets, scenario):
     compare_engines(run, tape, replace(STANDARD, shared=shared, depth=0.12, fee_bps=9))
 
 
-def test_portable_demo_matches_sources_and_saved_experiment():
+def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
     """Catch a stale HTML bundle, even without a browser installed."""
     folder = ROOT / "examples" / "study"
     html = (ROOT / "demo.html").read_text(encoding="utf-8")
-    for filename in ("style.css", "app.js", "engine.js"):
+    generated = tmp_path / "index.html"
+    release(generated)
+    assert generated.read_bytes() == (ROOT / "demo.html").read_bytes()
+    for filename in (
+        "style.css",
+        "app.js",
+        "engine.js",
+        "match.js",
+        "challenge.js",
+        "auction.js",
+        "research.js",
+    ):
         assert (ROOT / "src" / "visualization" / filename).read_text(encoding="utf-8") in html
     assert "{{" not in html
     marker = '<script type="application/json" id="bundle">'
     bundle = json.loads(html.split(marker)[1].split("</script>")[0])
     report = json.loads((folder / "benchmark.json").read_text())
     assert bundle["report"] == report
+    league = bundle["league"]
+    source = folder.parent / "challenger"
+    frozen = json.loads((source / "summary.json").read_text())
+    frozen["attribution"] = json.loads((source / "attribution.json").read_text())
+    assert league["report"] == frozen
+    assert set(league["tapes"]) == set(frozen["scenarios"])
+    for j, (scenario, paths) in enumerate(league["tapes"].items()):
+        tape = synthetic_tape([12, frozen["test_seed"], j], 96, len(paths), 3, scenario)
+        for k, path in enumerate(paths):
+            np.testing.assert_allclose(path["prices"], tape.prices[:, k], rtol=1e-12)
+            np.testing.assert_allclose(path["depth"], tape.depth[:, k], rtol=1e-12)
     for seed, actors in zip(report["seeds"], bundle["models"], strict=True):
         fit = Experiment.load(folder / f"seed-{seed}.pt")
         assert len(fit.history) == report["updates"]

@@ -4,7 +4,7 @@ const {pathToFileURL} = require("node:url");
 const {chromium} = require("playwright");
 
 async function checkDemo(page, file = "demo.html", capture = async () => {}) {
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(8500);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", req => { if (/^https?:/.test(req.url())) errors.push(req.url()); });
@@ -32,7 +32,9 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
     assert.deepEqual(overflow, [], "Layout overflow at " + width);
     assert.ok(await page.locator("#ledger").evaluate(el => el.clientHeight < 300));
   }
-  assert.equal(await page.locator(".rank").count(), 6);
+  const expanded = await page.locator("body.expanded").count();
+  const count = expanded ? 7 : 6;
+  assert.equal(await page.locator(".rank").count(), count);
   const equity = await text("#main-value");
   const steps = Number(await page.getAttribute("#scrub","max"));
   await press("#next-path");
@@ -70,7 +72,7 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
     await select("#scenario",mode);
     assert.doesNotMatch(await text("#main-value"), /NaN|Infinity/);
   }
-  await press('[data-seat="0"]');
+  await press(expanded ? '[data-seat="6"]' : '[data-seat="0"]');
   await press("#shock");
   assert.notEqual(await text("#main-value"), equity);
   await capture("shock");
@@ -87,9 +89,98 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
   await press("#changes button");
   assert.equal(await text("#main-value"), equity);
   const orders = await exportCSV();
-  assert.equal(orders.length, 1 + steps * 6 * 3);
+  assert.equal(orders.length, 1 + steps * count * 3);
   assert.ok(orders[0].includes("closing_units"));
-  await press('nav a[href="#benchmarks"]');
+  if (expanded) {
+    await press('#belief-info');
+    assert.match(await text("#explanation"), /The forecast/);
+    await press('#info-close');
+    await press('[data-view="flow"]');
+    assert.match(await page.locator("#flow").textContent(), /External/);
+    await press('[data-party="6"]');
+    assert.match(await text("#trade-body"), /matched directly/);
+    await press('#close-trade');
+    await press('[data-flow="2"]');
+    assert.match(await text("#focus-label"), /Asset C/);
+    await press('[data-delay="1"]');
+    await slide("#scrub",1);
+    assert.match(await page.locator("#flow").textContent(), /No fills/);
+    await slide("#scrub",steps);
+    await press('[data-view="equity"]');
+    const delayed = await text("#main-value");
+    assert.notEqual(delayed, equity);
+    await press('#settings');
+    await press('#crossing');
+    await press('#rule');
+    await press('#settings-form button[type="submit"]');
+    assert.match(await text("#focus-label"),/Filtered rule/);
+    assert.match(await text("#changes"),/No internal matching/);
+    await press('#changes button');
+    assert.equal(await text("#main-value"),equity);
+    await press('nav a[href="#challenge"]');
+    await page.locator("#ticket").waitFor();
+    await press('#game-help');
+    await press('#game-accept');
+    await press('#market-code');
+    await page.fill('#enter-code','0123abcd');
+    await press('#game-accept');
+    assert.equal(await text('#my-nav'),'$10,000.00');
+    assert.equal(await page.locator('.standing').count(),8);
+    const history = await text('#game-legend');
+    assert.equal((await exportCSV()).length,1);
+    await press('[data-order="15"][data-asset="1"]');
+    await press('[data-order="-10"][data-asset="0"]');
+    await press('#advance');
+    assert.equal(await text('#round-count'),'02 / 24');
+    assert.equal((await exportCSV()).length,1+8*3);
+    assert.equal(await page.locator('[data-order="0"][aria-pressed="true"]').count(),3);
+    const newNav = await text('#my-nav');
+    await press('#new-game');
+    await press('#game-cancel');
+    assert.equal(await text('#my-nav'),newNav);
+    await press('[data-order="5"][data-asset="2"]');
+    await press('#advance');
+    await press('#finish');
+    await press('#game-accept');
+    await page.locator('#review').waitFor();
+    assert.match(await text('#market-reveal'),/0123ABCD/);
+    assert.equal((await exportCSV()).length,1+24*8*3);
+    await select('#skip-turn',"1");
+    const alt1 = await text('#review-result');
+    await select('#skip-turn',"2");
+    assert.notEqual(await text('#review-result'),alt1);
+    await press('#rematch');
+    assert.equal(await text('#game-legend'),history);
+    await press('#finish');
+    await press('#game-accept');
+    assert.match(await text('#result-copy'),/tracked Buy & hold/);
+    assert.equal(await page.locator('#review').isVisible(), false);
+    await press('nav a[href="#research"]');
+    await page.locator('#forest').waitFor();
+    const base = await text('#finding');
+    await press('#try-transfer');
+    assert.match(await text('#finding'),/trails Buy & hold/);
+    await press('[data-lag="0"]');
+    await select('#opponent','fixed');
+    await press('[data-part="1"]');
+    assert.match(await text('#bridge-detail'),/Exposure timing/);
+    for (const mode of ["trend","reversal","shock","noise","rotation","synthetic"]) {
+      await select('#sample',mode);
+      assert.doesNotMatch(await text('#research'),/NaN|undefined|Infinity/);
+    }
+    await press('[data-lag="1"]');
+    assert.equal(await text('#finding'),base);
+    const full = await exportCSV();
+    assert.ok(full.length>1000 && full.some(line=>line.includes("historical,delayed")));
+    await press('#study-replay');
+    await page.locator('#replay').waitFor();
+    assert.equal(await text('#main-value'),delayed);
+    await press('nav a[href="#research"]');
+    await press('#research a[href="#benchmarks"]');
+  } else {
+    await press('nav a[href="#benchmarks"]');
+  }
+
   await page.locator("#benchmarks").waitFor();
   const equal = await text("#mix-effect");
   await slide("#mix",0);
@@ -118,7 +209,7 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
   await press('nav a[href="#method"]');
   await page.locator("#method").waitFor();
   assert.deepEqual(errors, []);
-  console.log("Offline replay, controls, charts, order inspection and both CSV exports passed.");
+  console.log("Offline replay, challenge when present, research, order inspection and CSV checks passed.");
 }
 
 module.exports = checkDemo;

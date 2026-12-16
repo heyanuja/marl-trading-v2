@@ -1,0 +1,159 @@
+// The study viewer works only from aggregate statistics. It never receives historical returns.
+function createResearch(ui, league, openPath) {
+  "use strict";
+  const {$, fmt, signed, pct, tone, dot, colors, names, scenarios} = ui;
+  const study = league.report;
+  const pp = x => Math.abs(x) < .00005 && x !== 0 ? (x < 0 ? "−" : "+") + fmt(Math.abs(x)*100,3) + " pp" : signed(x, " pp");
+  const bounds = (ci, suffix = "%") => signed(ci[0], "") + " to " + signed(ci[1], suffix);
+  const label = {synthetic:"Synthetic mix", historical:"Historical returns",
+    ...Object.fromEntries(Object.entries(scenarios).map(([k,v]) => [k,v[0]]))};
+  const references = {hold:"Buy & hold", growth:"Growth PPO", fixed:"Filtered rule"};
+  const parts = ["Average exposure","Exposure timing","Asset selection","Trading costs","Total gap"];
+  const explain = [
+    "The average difference in dollars invested, multiplied by the cumulative equal-weight market move. Less exposure helps when the market falls.",
+    "When the difference in dollars invested was above or below its average. This also includes price-driven changes in holdings and differences across episodes.",
+    "How the extra or missing holdings in each asset performed relative to the average asset at that step.",
+    "Costs paid by the comparison account minus those paid by Regime PPO. Positive values mean the challenger spent less on trading.",
+    "The sum of all four components equals the difference between the two net episode returns. Figures are computed before rounding.",
+  ];
+  const group = (source, key) => source[key] || source.scenarios[key];
+  let sample = "synthetic", timing = "delayed", detail = 0;
+  const historical = () => sample === "historical";
+  const results = () => group(study, sample)[timing];
+  const paired = () => group(study.attribution, sample)[timing][$("opponent").value];
+  const sampleCount = key => key === "historical" ? study.provenance.blocks :
+    study.paths * (key === "synthetic" ? Object.keys(scenarios).length : 1);
+  $("sample").innerHTML = Object.entries(label).map(([k,v]) => `<option value="${k}">${v}</option>`).join("");
+
+  function forest(row) {
+    const means = row.return, limits = row.return_ci;
+    const values = limits.flat(), min = Math.min(0,...values), max = Math.max(0,...values);
+    const pad = (max - min)*.045;
+    const at = v => 100 * (v-min+pad)/(max-min+2*pad);
+    const order = names.map((_,i) => i).sort((a,b) => means[b] - means[a]);
+    $("forest").innerHTML = order.map(i => {
+      const value = means[i], [lo,hi] = limits[i];
+      return `<div class="estimate" style="--color:${colors[i]}">
+        <span class="inline">${dot(colors[i])}${names[i]}</span>
+        <div class="track">
+          <span class="zero" style="left:${at(0)}%"></span>
+          <span class="bar" style="left:${Math.min(at(0),at(value))}%;width:${Math.abs(at(value)-at(0))}%"></span>
+          <span class="whisker" style="left:${at(lo)}%;width:${at(hi)-at(lo)}%"></span>
+          <span class="pin" style="left:${at(value)}%"></span>
+        </div>
+        <span class="point ${tone(value)}">${signed(value)}<small>${bounds([lo,hi])}</small></span>
+      </div>`;
+    }).join("");
+    $("sample-note").textContent = (historical()
+      ? "173 disjoint windows of 96 daily returns from five U.S. industry portfolios. Fills and liquidity are simulated."
+      : fmt(sampleCount(sample),0) + " held-out paths" + (sample === "synthetic" ? " across five equally weighted scenarios" : "") +
+        " with three synthetic assets.") + " Results average all five training seeds.";
+  }
+
+  function takeaway(row) {
+    const control = historical() ? 5 : 0, effect = row.vs_seat[control], ci = row.vs_seat_ci[control];
+    const verb = effect < 0 ? "trails" : "leads";
+    $("research-question").textContent = historical() ? "Transfer test · 1960–2025" : "Matched paths · " + label[sample];
+    $("finding").textContent = "Regime PPO " + verb + " " + names[control] + " by " + fmt(100*Math.abs(effect)) + " points";
+    const suffix = ci[0] <= 0 && ci[1] >= 0 ? " This interval includes zero." : "";
+    $("finding-copy").textContent = "The paired 95% interval runs from " + bounds(ci," percentage points") + "." + suffix;
+    const fact = (name, value, className = "") => `<div><dt>${name}</dt><dd class="${className}">${value}</dd></div>`;
+    $("evidence-pairs").innerHTML = `<dl>
+      ${fact("Net return",signed(row.return[6]),tone(row.return[6]))}
+      ${fact("Mean max drawdown",pct(-row.drawdown[6]))}
+      ${fact("Average cash",pct(row.cash[6],1))}
+      ${fact("Beat " + names[control],pct(row.beat_seat[control],1))}</dl>`;
+    $("try-transfer").textContent = historical() ? "Compare the synthetic mix →" : "Test on historical returns →";
+  }
+
+  function bridge() {
+    const comparison = paired(), values = comparison.mean;
+    const points = values.slice(0,4).reduce((a,v) => a.concat(a.at(-1)+v), [0]);
+    const min = Math.min(...points), max = Math.max(...points);
+    const pos = x => 3 + 94*(x-min)/Math.max(.00001,max-min);
+    $("bridge-caption").textContent = "Regime PPO minus " + references[$("opponent").value] +
+      ", in percentage points. Select a component for its definition.";
+    $("bridge").innerHTML = parts.map((label,j) => {
+      const a = pos(j === 4 ? 0 : points[j]), b = pos(points[Math.min(4,j+1)]);
+      const color = values[j] < 0 ? "#ff9287" : "#80e6aa";
+      return `<button data-part="${j}" aria-pressed="${j === detail}" style="--color:${color}">
+        <span>${label}</span><span class="bridge-track">
+          <i class="origin" style="left:${pos(0)}%"></i>
+          <i class="block" style="left:${Math.min(a,b)}%;width:${Math.abs(b-a)}%"></i>
+          ${j < 3 ? `<i class="connector" style="left:${b}%"></i>` : ""}</span>
+        <b>${pp(values[j])}</b></button>`;
+    }).join("");
+    $("bridge-detail").innerHTML = `<strong>${parts[detail]} · ${bounds(comparison.ci[detail], " pp")} at 95%</strong>${explain[detail]}`;
+  }
+
+  function controls(row) {
+    const delayed = group(study,sample).delayed;
+    const effect = (title, value, ci, note) => `<div class="test-effect">
+      <div><b>${title}</b><span class="${tone(value)}">${pp(value)}</span></div>
+      <p>${note}</p><small>95% interval · ${bounds(ci," pp")}</small></div>`;
+    $("treatment-effects").innerHTML =
+      effect("Learned adjustment", row.learned_effect[0], row.learned_effect_ci[0], "Regime PPO minus its filtered rule alone.") +
+      effect("Matching orders", row.auction_effect[6], row.auction_effect_ci[6], "Direct matching minus external fills only.") +
+      effect("Waiting one step", delayed.delay_effect[6], delayed.delay_effect_ci[6], "Delayed minus immediate execution.");
+    $("study-replay").hidden = historical();
+    $("history-source").hidden = !historical();
+    $("study-replay").textContent = sample === "synthetic" ? "Replay a regime shift →" : "Replay this market →";
+  }
+
+  function risk(row) {
+    $("risk-table").innerHTML = `<table><thead><tr><th>Strategy</th><th>Net return</th><th>10th percentile</th>
+      <th>Drawdown</th><th>Average cash</th><th>Turnover</th><th>Cost</th><th>Matched</th></tr></thead><tbody>` +
+      [6,0,1,2,3,4,5].map(i => `<tr><td><span class="asset">${dot(colors[i])}${names[i]}</span></td>
+        <td class="${tone(row.return[i])}">${signed(row.return[i])}</td><td>${signed(row.p10[i])}</td>
+        <td>${pct(-row.drawdown[i])}</td><td>${pct(row.cash[i],1)}</td><td>${fmt(row.turnover[i],2)}×</td>
+        <td>${pct(row.cost[i])}</td><td>${i === 5 ? "—" : pct(row.cross_share[i],1)}</td></tr>`).join("") + "</tbody></table>";
+    $("trading-note").textContent = pct(row.market_cross_share,1) +
+      " of traded notional matched directly between traders. Drawdown is the mean peak-to-trough loss. Costs are relative to starting wealth.";
+    $("design-copy").textContent = historical() ?
+      "Each window starts with equal allocations to cash and five value-weighted portfolios from the Kenneth R. French Data Library. The policies trained only on synthetic returns. A circular bootstrap resamples four adjacent windows at a time. The primary transfer test uses delayed execution." :
+      "Each account starts with $10,000 split equally between cash and three assets. We average the five trained populations per path before resampling paths within each scenario. These markets deliberately include predictable patterns.";
+  }
+
+  function show() {
+    $("sample").value = sample;
+    for (const node of $("test-timing").children) node.setAttribute("aria-pressed", (node.dataset.lag === "1") === (timing === "delayed"));
+    const row = results();
+    forest(row); takeaway(row); bridge(); controls(row); risk(row);
+  }
+  function change(key) {
+    sample = key;
+    $("opponent").value = historical() ? "hold" : "growth";
+    detail = 0;
+    show();
+  }
+  $("test-timing").onclick = e => {
+    if (e.target.dataset.lag !== undefined) { timing = Number(e.target.dataset.lag) ? "delayed" : "immediate"; show(); }
+  };
+  $("sample").onchange = e => change(e.target.value);
+  $("try-transfer").onclick = () => change(historical() ? "synthetic" : "historical");
+  $("opponent").onchange = bridge;
+  $("bridge").onclick = e => {
+    const b = e.target.closest("[data-part]");
+    if (!b) return;
+    detail = Number(b.dataset.part);
+    bridge();
+    $("bridge").children[detail].focus({preventScroll:true});
+  };
+  $("study-replay").onclick = () => openPath(sample === "synthetic" ? "rotation" : sample, timing);
+
+  function exportRows() {
+    const rows = [["sample","timing","strategy","metric","mean","ci_low","ci_high","paths","training_seeds"]];
+    for (const key of Object.keys(label)) for (const [lag,row] of Object.entries(group(study,key))) {
+      const add = (strategy, metric, mean, ci) => rows.push([key,lag,strategy,metric,mean,...(ci || ["",""]),sampleCount(key),study.seeds.join(" ")]);
+      for (const metric of ["return","drawdown","cash","turnover","cost","p10","cross_share","idle","auction_effect","delay_effect","cost_saving"]) {
+        if (row[metric]) names.forEach((s,i) => add(s,metric,row[metric][i],row[metric+"_ci"]?.[i]));
+      }
+      names.forEach((s,i) => add(s,"regime_minus_seat",row.vs_seat[i],row.vs_seat_ci[i]));
+      for (const [reference,values] of Object.entries(group(study.attribution,key)[lag])) {
+        study.attribution.parts.forEach((part,i) => add(references[reference],"attribution_"+part,values.mean[i],values.ci[i]));
+      }
+    }
+    return rows;
+  }
+  return {show, exportRows};
+}

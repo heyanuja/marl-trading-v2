@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Replay a simulated market with two trained PPO traders and four rules. Inspect their trades, change execution conditions, and compare held-out results.">
+  <meta name="description" content="Explore a simulated market with trained PPO traders, inspect their orders, and compare strategies under different execution conditions.">
   <title>MARL Trading · Market replay</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c4fb65'/%3E%3Cpath d='M4 23l8-14 4 9 8-9v14' fill='none' stroke='%230e1110' stroke-width='4'/%3E%3C/svg%3E">
-  <style>{{style.css}}</style>
+  <style>{{style.css}}
+{{league.css}}</style>
 </head>
 <body>
   <header class="mast">
@@ -18,11 +19,13 @@
       </a>
       <nav aria-label="Main">
         <a href="#replay" data-icon="chart">Replay</a>
-        <a href="#benchmarks" data-icon="bars">Benchmarks</a>
+        <a class="league-only" href="#challenge" data-icon="game">Challenge</a>
+        <a class="league-only" href="#research" data-icon="bars">Research</a>
+        <a class="legacy-only" href="#benchmarks" data-icon="bars">Benchmarks</a>
         <a href="#method" data-icon="book">Method</a>
       </nav>
       <div class="mast-end">
-        <span class="sim-label"><i></i> Synthetic market</span>
+        <span class="sim-label"><i></i> <span id="context">Synthetic market</span></span>
         <button aria-label="Export CSV" id="export" class="button secondary" data-icon="download">Export CSV</button>
       </div>
     </div>
@@ -31,13 +34,17 @@
   <main class="shell">
     <section id="replay" aria-labelledby="replay-title">
       <div class="page-head">
-        <div><h1 id="replay-title">Market replay</h1><p id="scenario-caption"></p></div>
+        <div><h1 id="replay-title">Market replay</h1><p><span id="scenario-caption"></span> <a class="league-only text-link join-link" href="#challenge">Play against the agents →</a></p></div>
         <div class="tools">
           <label class="select-wrap scenario-select"><span data-icon="wave"></span><select id="scenario" aria-label="Market scenario"></select></label>
           <div class="path-control">
             <button class="icon" id="prev-path" aria-label="Previous price path" data-icon="left"></button>
             <span id="path-label"></span>
             <button class="icon" id="next-path" aria-label="Next price path" data-icon="right"></button>
+          </div>
+          <div class="segments league-only" id="timing" role="group" aria-label="Order execution">
+            <button data-delay="0" title="Trade at the observed price">Immediate</button>
+            <button data-delay="1" title="Submit now and fill one step later">1-step delay</button>
           </div>
           <button class="button" id="settings" data-icon="sliders" aria-haspopup="dialog">Settings</button>
         </div>
@@ -57,13 +64,25 @@
               <div class="metric-value"><span id="main-value"></span><span id="main-change"></span></div>
             </div>
             <div class="segments" id="views" aria-label="Chart view" role="group">
-              <button data-view="equity">Equity</button><button data-view="drawdown">Drawdown</button><button data-view="prices">Prices</button>
+              <button data-view="equity">Equity</button><button data-view="drawdown">Drawdown</button><button data-view="prices">Prices</button><button data-view="flow" class="league-only">Order flow</button>
             </div>
           </div>
           <div id="comparison-label" class="comparison-label" hidden></div>
           <div class="chart-wrap" id="plot">
             <svg id="chart" role="img" aria-label="Portfolio value across steps"></svg>
             <div id="tooltip" class="tooltip" hidden></div>
+            <svg id="flow" hidden role="group" aria-label="Matched and external fills"></svg>
+          </div>
+          <div class="flow-tools" id="flow-tools" hidden>
+            <div class="segments" role="group" id="flow-asset" aria-label="Inspect an asset">
+              <button data-flow="0">Asset A</button><button data-flow="1">Asset B</button><button data-flow="2">Asset C</button>
+            </div>
+            <span class="sub" id="flow-capacity"></span>
+          </div>
+          <div class="signal-strip" id="regime" hidden>
+            <button id="focus-regime" title="Inspect Regime PPO" data-icon="regime">Regime PPO</button>
+            <div id="beliefs" aria-label="Estimated market state"></div>
+            <button id="belief-info" class="icon" data-icon="help" aria-label="Explain the state estimates"></button>
           </div>
           <div class="transport">
             <button class="button primary" id="play"></button>
@@ -95,10 +114,13 @@
       </div>
     </section>
 
+{{challenge.html}}
+{{research.html}}
     <section id="benchmarks" aria-labelledby="benchmark-title" hidden>
       <div class="page-head"><div><h1 id="benchmark-title">Benchmarks</h1><p id="test-caption"></p></div>
         <label class="select-wrap scenario-select"><span data-icon="wave"></span><select id="test-scenario" aria-label="Benchmark scenario"></select></label>
       </div>
+      <a class="text-link league-only switch-study" href="#research">← Seven-trader results</a>
       <div class="grid results-grid">
         <article class="panel comparisons">
           <div class="panel-head"><h2>Paired results</h2>
@@ -142,51 +164,68 @@
     </section>
 
     <section id="method" aria-labelledby="method-title" hidden>
-      <div class="page-head"><div><h1 id="method-title">Inside the market</h1><p>Two learned traders compete with four fixed strategies for the same liquidity.</p></div>
+      <div class="page-head"><div><h1 id="method-title">Inside the market</h1><p id="method-sub">Two learned traders compete with four fixed strategies for the same liquidity.</p></div>
         <a class="button" href="#replay" data-icon="chart">Back to replay</a></div>
       <div class="grid notes-grid">
         <article class="panel prose"><h2>What do the agents learn?</h2>
-          <p>Both trained policies start with a simple estimate of whether the latest move will persist or reverse. A neural network learns how much to adjust each order using the portfolio, price history and recent pressure on the order book.</p>
+          <p>The two original policies start with a simple estimate of whether the latest move will persist or reverse. A neural network learns how much to adjust each order using the portfolio, price history and recent pressure on the order book.</p>
+          <p class="league-only">Regime PPO estimates how likely it is that moves persist, reverse, or have little signal. With a delay, it predicts the move after its order can fill. A cost-sensitive threshold suppresses small commands.</p>
           <div id="strategy-list"></div>
         </article>
         <article class="panel prose"><h2>One market step</h2>
           <ol class="steps">
             <li><b>Observe</b><p>Each trader sees lagged returns, current depth, recent fills, remaining time and its own balances. The next price and the regime label stay hidden.</p></li>
             <li><b>Submit orders</b><p>All seats start with the same account, split equally between cash and the assets. Orders are capped at 15% of account value per asset. Sales cannot exceed inventory.</p></li>
-            <li><b>Clear the book</b><p>Orders on each side share available depth in proportion to eligible size. Sale proceeds can fund buys. Every fill pays fees, a half-spread and a temporary impact charge that rises with depth consumed.</p></li>
+            <li><b>Clear the book</b><p id="market-method">Orders on each side share available depth in proportion to eligible size. Sale proceeds can fund buys. Every fill pays fees, a half-spread and a temporary impact charge that rises with depth consumed.</p></li>
             <li><b>Mark to market</b><p>Cash plus holdings at the next simulated price gives the new account value. Rewards use the change in log value. Paying to trade cannot inflate the price of inventory left on the books.</p></li>
           </ol>
         </article>
         <article class="panel prose"><h2>Training protocol</h2>
           <p id="protocol"></p>
+          <p class="league-only">Regime PPO trains against these frozen opponents for 240 updates. Simulated prices, trading costs, order delays and liquidity vary across batches. The challenger also penalizes downside. An adjustment for the inventory held before the order is used only to assign training credit.</p>
           <p>PPO stands for proximal policy optimization. A clipped objective limits the incentive for a policy to move too far from the behavior used to collect its most recent trades.</p>
           <p>The PPO actors share parameters across assets within one policy. They have separate weights and optimizers across traders. Centralized critics can also see summaries of competing portfolios during training.</p>
-          <p>The growth reward is 100 × log(new value / old value). The defensive policy subtracts a squared penalty on negative rewards. Both report the same financial metrics. All replays use deterministic actions.</p>
+          <p>The growth reward is 100 × log(new value / old value). The defensive policy subtracts a squared penalty on negative rewards. All agents report the same financial metrics. All replays use deterministic actions.</p>
           <p id="control-note"></p>
         </article>
         <article class="panel prose"><h2>How to read the results</h2>
           <p>Each path is a synthetic experiment. Trends and reversals are deliberately built into the generator. Noise is a control with no predictable price drift. Mid-prices follow the same path for every strategy, while agents compete through fills and execution costs.</p>
-          <p>Benchmarks compare strategies on identical paths, average over model seeds within each path, then resample paths 1,000 times for a 95% interval. Those intervals describe path uncertainty for these fitted models. They exclude uncertainty from new training runs.</p>
+          <p>The original six-trader benchmarks compare strategies on identical paths, average over model seeds within each path, then resample paths 1,000 times for a 95% interval. Those intervals describe path uncertainty for these fitted models. They exclude uncertainty from new training runs.</p>
           <p>The crash slider is an exploratory sensitivity check. Its intervals resample within each scenario at fixed weights. Changing the mix reweights outcomes that have already been measured.</p>
-          <p>Replay changes only affect the active path. Benchmarks always use the original settings. The simulation excludes leverage, shorting, latency, borrowing, and permanent price impact. It provides no evidence of performance in real markets.</p>
-          <a class="text-link" href="#benchmarks">Explore the benchmarks →</a>
+          <p class="league-only">The seven-trader study uses 2,000 resamples and a separate set of paths. Its historical test uses daily industry returns with simulated quotes and fills. The challenge uses 24 rounds after 32 observed moves. Challenge scores are separate from both studies.</p>
+          <p>Changing a replay preserves the published study. The simulator excludes leverage, shorting, borrowing and permanent price impact. These results do not establish live trading performance.</p>
+          <a class="text-link legacy-only" href="#benchmarks">Explore the benchmarks →</a>
+          <a class="text-link league-only" href="#research">Explore the results →</a>
         </article>
       </div>
     </section>
-    <footer><span>MARL Trading <span class="dim">/</span> v2</span><span>Simulated markets · Runs locally</span></footer>
+    <footer><span>MARL Trading <span class="dim">/</span> <span id="build">v2</span></span><span>Simulated markets · Runs locally</span></footer>
   </main>
   <dialog id="drawer" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="panel-head"><h2 id="settings-title">Market settings</h2><button class="icon" id="close" type="button" data-icon="close" aria-label="Close settings"></button></div>
       <p class="note">Rerun the same prices with different execution conditions. The agents will make new decisions.</p>
+      <label class="field league-only"><span>Population</span><span class="select-wrap"><select id="population">
+        <option value="league">Seven traders</option><option value="original">Original six</option>
+      </select></span></label>
       <label class="field"><span>Training seed</span><span class="select-wrap"><select id="model"></select></span></label>
       <label class="slider-field"><span>Trading fee <output id="fee-output"></output></span><input id="fee" type="range" min="0" max="30" step="1"><small>In basis points per trade, in addition to spread and impact.</small></label>
       <label class="slider-field"><span>Available depth <output id="depth-output"></output></span><input id="depth" type="range" min="10" max="300" step="5"><small>Changes how much can fill on each side of the market.</small></label>
       <label class="field"><span>Shared liquidity</span><input type="checkbox" id="shared" role="switch"></label>
       <p class="note">Switch off to give each trader its own book at full depth.</p>
+      <div id="league-options" class="league-only">
+        <label class="field"><span>Match at mid-price</span><input type="checkbox" id="crossing" role="switch"></label>
+        <p class="note">Fill opposing orders together before routing the remaining flow to external liquidity.</p>
+        <label class="field"><span>Use fixed rule for seat 7</span><input type="checkbox" id="rule" role="switch"></label>
+        <p class="note">Remove the learned adjustment while keeping the filter and the order threshold.</p>
+      </div>
       <div class="drawer-actions"><button class="button secondary" id="reset-settings" type="button">Reset</button><button class="button primary" type="submit">Run market</button></div>
     </form>
   </dialog>
+  <dialog id="model-info" aria-labelledby="info-title"><article>
+    <div class="panel-head"><h2 id="info-title">Reading the market</h2><button class="icon" id="info-close" aria-label="Close explanation" data-icon="close"></button></div>
+    <div id="explanation"></div>
+  </article></dialog>
   <dialog id="trade-details" aria-labelledby="trade-title">
     <article>
       <div class="panel-head"><h2 id="trade-title">Trade details</h2><button class="icon" id="close-trade" type="button" data-icon="close" aria-label="Close trade"></button></div>
@@ -197,6 +236,10 @@
   <div id="live" class="sr-only" aria-live="polite"></div>
   <script type="application/json" id="bundle">{{data}}</script>
   <script>{{engine.js}}</script>
+  <script>{{auction.js}}</script>
+  <script>{{match.js}}</script>
+  <script>{{challenge.js}}</script>
+  <script>{{research.js}}</script>
   <script>{{app.js}}</script>
 </body>
 </html>

@@ -17,7 +17,7 @@
   --pad: 24px;
 }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], body:not(.expanded) .league-only, .expanded .legacy-only { display: none !important; }
 html { background: var(--bg); -webkit-font-smoothing: antialiased; }
 body { margin: 0; font: 14px/1.45 var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
 h1, h2, h3, p, ol { margin: 0; }

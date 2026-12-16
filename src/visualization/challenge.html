@@ -1,0 +1,78 @@
+    <section id="challenge" aria-labelledby="challenge-title" hidden>
+      <div class="page-head">
+        <div><h1 id="challenge-title">Trading challenge</h1>
+          <p>You vs. seven agents. 24 rounds, $10,000 each.</p></div>
+        <div class="tools">
+          <button class="text-link" id="game-help" data-icon="help">How to play</button>
+          <button class="button" id="market-code" data-icon="code">Market code</button>
+          <button class="button" id="new-game" data-icon="shuffle">New market</button>
+        </div>
+      </div>
+      <div class="play-grid">
+        <article class="panel game-chart">
+          <div class="chart-head">
+            <div><div class="metric-label">Your equity <span class="dim">/</span> <span id="my-rank"></span></div>
+              <div class="metric-value"><span id="my-nav"></span><span id="my-gain"></span></div></div>
+            <div class="segments" id="game-view" role="group" aria-label="Challenge chart">
+              <button data-plot="prices" aria-pressed="true">Prices</button>
+              <button data-plot="portfolios" aria-pressed="false">Portfolios</button>
+            </div>
+          </div>
+          <div id="game-legend"></div>
+          <div id="game-plot">
+            <svg id="game-chart" role="img" aria-label="Price history"></svg>
+            <div class="tooltip" id="game-tip" hidden></div>
+          </div>
+          <div class="game-progress">
+            <div><span id="round-label"></span><strong id="round-count"></strong></div>
+            <div id="round-bar" aria-hidden="true"></div>
+          </div>
+        </article>
+        <article class="panel ticket" id="ticket">
+          <div class="panel-head"><h2>Your orders</h2><span class="sub" id="my-cash"></span></div>
+          <p class="ticket-note">Sell (−) or buy (+) a share of your equity.</p>
+          <div id="order-rows"></div>
+          <div class="ticket-total" id="ticket-total"></div>
+          <button id="advance" class="button primary"></button>
+          <div class="ticket-actions">
+            <button id="clear-orders">Clear orders</button>
+            <button id="finish">Hold to the end <span data-icon="momentum"></span></button>
+          </div>
+        </article>
+        <article class="panel final-score" id="final-score" hidden>
+          <div class="eyebrow" id="market-reveal"></div>
+          <h2 id="result-title"></h2>
+          <p id="result-copy"></p><dl id="result-metrics"></dl>
+          <div class="game-buttons"><button class="button" id="rematch" data-icon="repeat">Play again</button>
+            <button class="button primary" id="fresh" data-icon="shuffle">New market</button></div>
+          <button class="text-link" id="to-review">Review your decisions ↓</button>
+        </article>
+      </div>
+      <div class="receipt" id="receipt" role="status"></div>
+      <article class="panel standings">
+        <div class="panel-head"><h2>Standings</h2><span class="sub" id="game-lead"></span></div>
+        <div id="game-ranks"></div>
+      </article>
+      <article class="panel review" id="review" hidden>
+        <div class="panel-head"><h2>What if you had held instead?</h2><label class="select-wrap order">
+          <select id="skip-turn" aria-label="Remove orders for one round"></select></label></div>
+        <div class="review-content">
+          <div><div id="review-result"></div><p id="review-explain"></p></div>
+          <div><div class="review-key"><span><i></i>Played</span><span><i></i>Skipped</span></div>
+            <svg id="review-chart" role="img" aria-label="Actual equity and equity with one round skipped"></svg></div>
+        </div>
+      </article>
+      <article class="panel game-log" id="game-log" hidden>
+        <div class="panel-head"><h2>Your decisions</h2><span class="sub">Dollar amounts after the auction</span></div>
+        <div id="decision-log" class="table-scroll" tabindex="0" aria-label="Orders and immediate effect"></div>
+        <p class="note">Immediate effect compares the fill with holding your previous inventory for that round. It includes the cost of the trade.</p>
+      </article>
+      <dialog id="game-dialog" aria-labelledby="game-dialog-title">
+        <form id="game-form">
+          <div class="panel-head"><h2 id="game-dialog-title"></h2><button type="button" class="icon" id="game-close" aria-label="Close dialog" data-icon="close"></button></div>
+          <div id="game-instructions"></div>
+          <div class="game-buttons"><button class="button secondary" type="button" id="game-cancel">Cancel</button>
+            <button class="button primary" type="submit" id="game-accept"></button></div>
+        </form>
+      </dialog>
+    </section>

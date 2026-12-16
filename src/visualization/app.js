@@ -1,15 +1,18 @@
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const {models, tapes, report, training, events} = JSON.parse($("bundle").textContent);
-  const {config, seats, seeds} = report;
+  const bundle = JSON.parse($("bundle").textContent);
+  const {models, report, training, league} = bundle;
+  const {config, seats:originalSeats, seeds} = report;
+  let {tapes, events} = bundle, seats = originalSeats;
+  document.body.classList.toggle("expanded", !!league);
   const {steps, assets} = config;
   const base = config.market;
   const start = base.initial_wealth;
-  const colors = ["#c0f76b", "#b49aff", "#67baff", "#ff9386", "#ffbf69", "#a0acba"];
+  const colors = [league ? "#56d6cc" : "#c0f76b", "#b49aff", "#67baff", "#ff9386", "#ffbf69", "#a0acba", "#c0f76b"];
   const assetColors = ["#68bbff", "#b397ff", "#ffa97d", "#8adec4", "#dd8ede"];
   const assetNames = Array.from({length: assets}, (_, j) => "Asset " + String.fromCharCode(65 + j));
-  const symbols = ["growth", "shield", "momentum", "reverse", "adaptive", "hold"];
+  const symbols = ["growth", "shield", "momentum", "reverse", "adaptive", "hold", "regime"];
   const descriptions = [
     "Learns to maximize the compound growth of the portfolio.",
     "Learns to grow the account while penalizing large negative steps.",
@@ -17,6 +20,7 @@
     "Trades against the same recent moves used by Momentum.",
     "Uses a rolling estimate of whether recent moves will persist or reverse.",
     "Keeps the original allocation untouched, including its cash balance.",
+    "Estimates when price moves will persist or reverse. It accounts for execution delay and filters out weak orders.",
   ];
   const scenarios = {
     rotation: ["Regime shifts", "Prices alternate between trends and reversals."],
@@ -26,6 +30,15 @@
     noise: ["Pure noise", "Prices have no predictable drift. Trading still costs money."],
   };
   const icons = {
+    game: "M8 7h8q4 0 5 6l1 5q-1 4-5 0l-2-2H9l-2 2q-4 4-5 0l1-5q1-6 5-6z M6 12h4M8 10v4m7-2h.1m2-2h.1",
+    help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9q0-3 3-3t3 3q0 2-2 3t-1 2m0 3h.1",
+    regime: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 3v4m0 10v4M3 12h4m10 0h4m-12 2 2-4 4-2-2 4z",
+    arrow: "M4 12h16m-6-6 6 6-6 6",
+    shuffle: "M3 6h2c7 0 7 12 14 12h2m-3-3 3 3-3 3M3 18h2q3 0 5-4m4-5q2-3 5-3h2m-3-3 3 3-3 3",
+    code: "M9 3 6 21M18 3l-3 18M3 9h18M2 15h18",
+    repeat: "M4 12a8 8 0 1 1 2 6M4 5v7h7",
+    check: "m4 13 5 5L20 6",
+    eye: "M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
     chart: "M3 3v18h18 M6 15l4-5 4 3 6-8",
     bars: "M4 20v-8h3v8z M11 20V4h3v16z M18 20V8h3v12z",
     book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
@@ -57,10 +70,11 @@
   $("scenario").innerHTML = $("test-scenario").innerHTML = options;
   $("model").innerHTML = seeds.map((n, i) => `<option value="${i}">Seed ${n}</option>`).join("");
   $("scrub").max = steps;
-  const defaults = () => ({model: 0, fee: base.fee_bps, depth: 100, shared: true, shock: false});
+  const defaults = () => ({model:0, fee:base.fee_bps, depth:100, shared:true, shock:false,
+    expanded:!!league, delay:0, crossing:true, rule:false});
   const shockStep = Math.max(1, Math.round(steps * 0.6));
   let settings = defaults();
-  let market = "rotation", path = 0, seat = 0, step = steps, view = "equity", outcome = "crash";
+  let market = "rotation", path = 0, seat = league ? 6 : 0, step = steps, view = "equity", outcome = "crash";
   let frames, reference, timer, page = "replay", solo = false, layout;
   const last = () => frames[step];
   const account = () => last().accounts[seat];
@@ -68,15 +82,25 @@
 
   function recalculate() {
     pause();
-    const {fee, depth, shared, model, shock} = settings;
+    const {fee, depth, shared, model, shock, expanded, delay, crossing, rule} = settings;
+    ({tapes, events} = expanded ? league : bundle);
+    seats = expanded ? league.report.seats.slice() : originalSeats;
+    if (rule && expanded) seats[6] = "Filtered rule";
+    if (seat >= seats.length) seat = 0;
+    path %= tapes[market].length;
+    $("timing").hidden = !expanded;
+    $("regime").hidden = !expanded;
+    $("ranks").classList.toggle("seven", expanded);
+    for (const button of $("timing").children) button.setAttribute("aria-pressed", Number(button.dataset.delay) === delay);
     const cfg = {...base, fee_bps: fee, depth: base.depth * depth / 100, shared};
     const source = tapes[market][path];
     const alternative = market === "shock" && outcome !== "crash";
     const prices = alternative ? events[outcome][path] : source.prices;
     const tape = Engine.stress({prices, depth:source.depth}, shockStep, shock ? 0.08 : 0);
-    frames = Engine.simulate(tape, models[model], cfg);
-    reference = alternative || shock || depth !== 100 || !shared || fee !== base.fee_bps
-      ? Engine.simulate(tapes[market][path], models[model], base) : null;
+    const challenger = expanded ? league.actors[model] : null;
+    frames = Engine.simulate(tape, models[model], cfg, {challenger, delay, crossing:expanded && crossing, rule});
+    reference = alternative || shock || depth !== 100 || !shared || fee !== base.fee_bps || delay || (expanded && (!crossing || rule))
+      ? Engine.simulate(tapes[market][path], models[model], base, {challenger}) : null;
     $("path-label").textContent = "Path " + pad(path + 1);
     $("scenario-caption").textContent = market === "shock"
       ? "Change the price jump while holding the other market shocks fixed." : scenarios[market][1];
@@ -84,7 +108,11 @@
     $("event-label").textContent = "Jump at step " + events.steps[path];
     document.querySelectorAll("[data-outcome]").forEach(b => b.setAttribute("aria-pressed", b.dataset.outcome === outcome));
     const changes = [
+      league && !expanded && "Original six traders",
       model > 0 && "Seed " + seeds[model],
+      delay && "Orders fill one step later",
+      expanded && !crossing && shared && "No internal matching",
+      expanded && rule && "Fixed rule in seat 7",
       fee !== base.fee_bps && fee + " bp fee",
       depth !== 100 && depth + "% depth",
       !shared && "Separate books",
@@ -117,7 +145,30 @@
     return points.map((value, t) => (t ? "L" : "M") + x(t).toFixed(2) + "," + y(value).toFixed(2)).join("");
   }
 
+  let flowAsset = 0;
   function drawChart() {
+    const flow = view === "flow";
+    $("flow").toggleAttribute("hidden", !flow);
+    $("chart").toggleAttribute("hidden", flow);
+    $("flow-tools").hidden = !flow;
+    $("regime").hidden = flow || !settings.expanded;
+    $("plot").classList.toggle("auction", flow);
+    if (flow) {
+      layout = null;
+      $("tooltip").hidden = true;
+      const data = AuctionView.flows(last(), flowAsset);
+      $("focus-label").innerHTML = dot(assetColors[flowAsset]) + assetNames[flowAsset] + ' <span class="dim">/</span> Traded volume';
+      $("main-value").textContent = dollars(data.total);
+      $("main-change").hidden = false;
+      $("main-change").className = "cross-share";
+      $("main-change").textContent = data.total > .005 ? pct(data.matched/data.total,1) + " matched" : "No fills";
+      $("comparison-label").hidden = true;
+      $("flow-capacity").textContent = step ? "Depth " + dollars(last().capacity[flowAsset],0) +
+        (settings.shared ? " per side" : " per trader per side") + " · " + dollars(data.unfilled) + " unfilled" : "Advance the market to inspect fills";
+      for (const button of $("flow-asset").children) button.setAttribute("aria-pressed", Number(button.dataset.flow) === flowAsset);
+      AuctionView.paint($("flow"), data, seat, seats, colors, dollars);
+      return;
+    }
     const svg = $("chart");
     const w = svg.clientWidth, h = svg.clientHeight;
     if (w < 140 || h < 100) return;
@@ -183,6 +234,18 @@
     layout = {rows, left, right, x, y, w, h, top, bottom};
     $("tooltip").hidden = true;
   }
+
+  $("flow-asset").onclick = e => {
+    if (e.target.dataset.flow !== undefined) { flowAsset = Number(e.target.dataset.flow); drawChart(); }
+  };
+  const inspectParty = e => {
+    const node = e.target.closest("[data-party]");
+    if (node) { seat = Number(node.dataset.party); inspectTrade(step, flowAsset); }
+  };
+  $("flow").onclick = inspectParty;
+  $("flow").onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inspectParty(e); }
+  };
 
   function pointAt(event) {
     const local = event.clientX - $("chart").getBoundingClientRect().left;
@@ -252,14 +315,14 @@
     $("ranks").innerHTML = order.map(({i, v}, idx) => {
       const value = field === "nav" ? v / start - 1 : -v;
       const label = field === "nav" ? signed(value) : field === "cost" ? dollars(v) : pct(value);
-      return `<button class="rank" data-seat="${i}" style="--color:${colors[i]}" aria-pressed="${seat === i}" title="${descriptions[i]}">
+      return `<button class="rank" data-seat="${i}" style="--color:${colors[i]}" aria-pressed="${seat === i}" title="${i === 6 && settings.rule ? "Filtered forecast with no learned correction" : descriptions[i]}">
         <span class="rank-num">${idx + 1}</span>${emblem(i)}<span class="trader-name">${seats[i]}</span>
         ${spark(i)}<span class="rank-return ${field === "nav" ? tone(value) : ""}">${label}</span></button>`;
     }).join("");
     if (active !== undefined) document.querySelector(`[data-seat="${active}"]`).focus({preventScroll:true});
     $("solo").setAttribute("aria-pressed", solo);
     $("solo").innerHTML = icon("focus") + (solo ? "Show all" : "Isolate selected");
-    $("solo").disabled = view === "prices";
+    $("solo").disabled = view === "prices" || view === "flow";
   }
 
   function showAccount() {
@@ -275,7 +338,7 @@
       <div class="allocation">${mix}</div><div class="holdings">${holdings}</div>
       <div class="stats"><div>Max drawdown<b>${pct(-a.maxDD)}</b></div><div>Costs<b>${dollars(a.cost)}</b></div>
       <div>Fill rate<b>${a.wanted ? pct(a.filled / a.wanted,1) : "—"}</b></div></div>
-      <p class="description">${descriptions[seat]}</p>`;
+      <p class="description">${seat === 6 && settings.rule ? "Acts on the filtered forecast alone. The learned correction is off." : descriptions[seat]}</p>`;
   }
 
   function tradeRows(limit) {
@@ -311,20 +374,22 @@
     const size = Math.abs(trade.amount), requested = Math.abs(trade.requested);
     const raw = trade.action * prev.nav * base.max_order;
     const fee = size * settings.fee / 10000;
-    const spread = size * base.half_spread_bps / 10000;
+    const spread = (size - Math.abs(trade.crossed)) * base.half_spread_bps / 10000;
     const impact = Math.max(0, trade.cost - fee - spread);
     const pnl = (frame.prices[j] - trade.price) * a.units[j] - trade.cost;
     const direction = amount => amount > 0 ? "Buy" : amount < 0 ? "Sell" : "Hold";
     const sizeLabel = amount => direction(amount) + " " + dollars(Math.abs(amount));
     const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
     const prior = Math.tanh(config.ppo.prior_scale * trade.forecast) * prev.nav * base.max_order;
-    const referenceOrder = seat < 2 ? row("Rule alone, same balance", sizeLabel(prior)) : "";
+    const referenceOrder = seat < 2 ? row("Rule alone, same balance", sizeLabel(prior)) :
+      seat === 6 ? row("Filtered rule alone", sizeLabel(trade.prior * prev.nav * base.max_order)) : "";
     const title = direction(trade.amount) + " " + assetNames[j];
     $("trade-title").textContent = title;
     $("trade-body").innerHTML = `<div class="inline sub">${dot(colors[seat])}${seats[seat]} · Step ${t} · ${marketName()}</div>
-      <h3>Order decision</h3><dl>${referenceOrder}
+      <h3>Order decision</h3><dl>${row("Decision → execution", "Step " + (trade.decided+1) + " → " + t)}${referenceOrder}
       ${row("Strategy order",sizeLabel(raw))}${row("After cash and inventory limits",dollars(requested))}
-      ${row("Filled at mid-price",dollars(size) + " · " + pct(size / requested,1))}</dl>
+      ${row("Filled notional at mid",dollars(size) + " · " + pct(size / requested,1))}
+      ${settings.expanded && settings.shared && settings.crossing ? row("Of which matched directly", dollars(Math.abs(trade.crossed))) : ""}</dl>
       <h3>Execution</h3><dl>
       ${row("Units at " + dollars(trade.price),fmt(size / trade.price,4))}
       ${row("Trading fee",dollars(fee,3))}${row("Half-spread",dollars(spread,3))}
@@ -344,6 +409,43 @@
   $("close-trade").onclick = () => $("trade-details").close();
   $("trade-details").onclick = e => { if (e.target === $("trade-details")) $("trade-details").close(); };
 
+  const regimeLabels = ["Reversal", "Weak signal", "Trend"];
+  const stateColors = ["#b49aff", "#a3adbd", "#55d5c2"];
+  const decisionStep = () => Math.max(0, step - 1 - settings.delay);
+  function showBeliefs() {
+    if (!settings.expanded) return;
+    const probs = frames[decisionStep()].beliefs;
+    const prominent = Math.max(...probs);
+    $("beliefs").innerHTML = probs.map((p, j) =>
+      `<span class="belief${p === prominent ? " leading" : ""}" style="--color:${stateColors[j]}">
+        ${regimeLabels[j]} <strong>${pct(p,0)}</strong>
+        <i><b style="width:${pct(p)}"></b></i></span>`).join("");
+    $("focus-regime").innerHTML = icon("regime") + (settings.rule ? "Filtered rule" : "Regime PPO");
+  }
+  $("focus-regime").onclick = () => { seat = 6; view = "equity"; render(); };
+  $("info-close").onclick = () => $("model-info").close();
+  $("model-info").onclick = e => { if (e.target === $("model-info")) $("model-info").close(); };
+  $("regime").onclick = e => {
+    if (e.target.closest("#focus-regime")) return;
+    pause(); render();
+    const t = decisionStep(), probs = frames[t].beliefs;
+    const label = regimeLabels[probs.indexOf(Math.max(...probs))].toLowerCase();
+    const trades = last().accounts[6].trades;
+    const command = v => Math.abs(v) < 1e-6 ? "Hold" : (v > 0 ? "Buy " : "Sell ") + pct(Math.abs(v)*base.max_order,1);
+    const summary = step <= settings.delay ? '<p>No decision has settled yet. Advance the replay to inspect the orders.</p>' :
+      `<p>For the fills in step ${step}, the order was chosen before step ${t+1}. The filter gave the highest weight to <b>${label}</b>. The actor only saw prices through step ${t}.</p>
+       <div class="table-scroll"><table><thead><tr><th>Asset</th><th>Forecast</th><th>Rule alone</th><th>Order</th></tr></thead>
+       <tbody>${trades.map(f => `<tr><td>${assetNames[f.j]}</td><td>${signed(f.forecast/100)}</td><td>${command(f.prior)}</td>
+         <td class="${tone(f.action)}">${command(f.action)}</td></tr>`).join("")}</tbody></table></div>
+       <p>The forecast is the estimated log return ${settings.delay ? "two steps ahead, after one step of waiting" : "on the next move"}.
+       The rule and the policy both skip commands below ${pct(last().band,1)} of full strength, then rescale the rest. Orders are shown as a share of account value before cash and inventory checks.</p>`;
+    $("explanation").innerHTML = `<div class="posterior">${probs.map((p,j) =>
+      `<span>${dot(stateColors[j])}${regimeLabels[j]} <b>${pct(p,1)}</b></span>`).join("")}</div>
+      ${summary}
+      <h3>What the filter sees</h3><p>A sequence of moves in the same direction supports a trend. Alternating moves support a reversal. Weak evidence makes small orders harder to justify. These weights are estimates from past prices. The agent never receives the simulator’s regime label.</p>`;
+    $("model-info").showModal();
+  };
+
   function render() {
     $("scrub").value = step;
     $("scrub").style.setProperty("--progress", pct(step / steps));
@@ -352,6 +454,7 @@
     showValue();
     drawChart();
     rankSeats();
+    showBeliefs();
     showAccount();
     showLedger();
   }
@@ -400,9 +503,12 @@
   $("prev-path").onclick = () => changePath(-1);
   $("next-path").onclick = () => changePath(1);
   $("prev-path").disabled = $("next-path").disabled = tapes[market].length <= 1;
-  $("changes").onclick = e => { if (e.target.matches("button")) { settings = defaults(); recalculate(); } };
+  $("changes").onclick = e => { if (e.target.matches("button")) {
+    if (league && !settings.expanded) seat = 6;
+    settings = defaults(); recalculate();
+  } };
   document.addEventListener("keydown", e => {
-    if (page !== "replay" || $("trade-details").open || $("drawer").open || e.target !== document.body || e.metaKey || e.altKey || e.ctrlKey) return;
+    if (page !== "replay" || $("trade-details").open || $("model-info").open || $("drawer").open || e.target !== document.body || e.metaKey || e.altKey || e.ctrlKey) return;
     if (["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) {
       e.preventDefault();
       if (e.code === "Space") play();
@@ -420,8 +526,20 @@
   function fillForm(s) {
     for (const key of ["model", "fee", "depth"]) $(key).value = s[key];
     $("shared").checked = s.shared;
+    $("population").value = s.expanded ? "league" : "original";
+    $("crossing").checked = s.crossing;
+    $("rule").checked = s.rule;
+    optionsVisibility();
     sliders();
   }
+  function optionsVisibility() {
+    $("league-options").hidden = $("population").value !== "league";
+    $("crossing").disabled = !$("shared").checked;
+  }
+  $("population").onchange = $("shared").onchange = optionsVisibility;
+  $("timing").onclick = e => {
+    if (e.target.dataset.delay !== undefined) { settings.delay = Number(e.target.dataset.delay); recalculate(); }
+  };
   $("settings").onclick = () => { pause(); render(); fillForm(settings); $("drawer").showModal(); };
   $("close").onclick = () => $("drawer").close();
   $("drawer").onclick = e => { if (e.target === $("drawer")) $("drawer").close(); };
@@ -429,7 +547,10 @@
   $("fee").oninput = $("depth").oninput = sliders;
   $("settings-form").onsubmit = e => {
     e.preventDefault();
-    settings = {model: Number($("model").value), fee: Number($("fee").value), depth: Number($("depth").value),
+    const expanded = !!league && $("population").value === "league";
+    if (expanded !== settings.expanded) { seat = expanded ? 6 : 0; path = 0; }
+    settings = {expanded, delay:expanded ? settings.delay : 0, crossing:$("crossing").checked, rule:expanded && $("rule").checked,
+      model: Number($("model").value), fee: Number($("fee").value), depth: Number($("depth").value),
       shared: $("shared").checked, shock: settings.shock};
     $("drawer").close();
     recalculate();
@@ -454,7 +575,7 @@
 
   function openPath(name) {
     market = name; outcome = "crash"; path = 0; step = steps; seat = 0; view = "equity";
-    solo = false; settings = defaults(); $("scenario").value = market;
+    solo = false; settings = {...defaults(), expanded:false}; $("scenario").value = market;
     recalculate(); location.hash = "replay";
   }
   $("compare-event").onclick = () => openPath("shock");
@@ -479,6 +600,7 @@
   if (!report.scenarios.rotation.prior_effect) $("metric").querySelector('[value="prior_effect"]').remove();
 
   function renderBenchmark() {
+    const seats = originalSeats;
     const name = $("test-scenario").value, metric = $("metric").value;
     const data = report.scenarios[name], means = data[metric], ci = data[metric + "_ci"];
     const suffix = metric === "return" ? "%" : " pp";
@@ -549,25 +671,48 @@
       `</svg><p class="note">Trailing ${window}-update average across training markets and seeds. The agents explore during training. These returns are separate from the held-out comparisons above.</p>`;
   }
 
-  $("strategy-list").innerHTML = seats.map((name,i) =>
+  $("strategy-list").innerHTML = (league?.report.seats || originalSeats).map((name,i) =>
     `<div class="strategy">${emblem(i)}<div><h3>${name}</h3><p>${descriptions[i]}</p></div></div>`).join("");
   $("protocol").textContent = `We train ${seeds.length} model pair${seeds.length === 1 ? "" : "s"}. Each pair receives ${report.updates} PPO updates with ${config.markets} simultaneous markets of ${steps} steps each. The two PPO traders learn together. Evaluation uses fresh paths and no parameter updates.`;
   $("control-note").textContent = `The fixed market has a ${base.fee_bps} bp fee, a ${base.half_spread_bps} bp half-spread and up to ${base.impact_bps} bp of impact per side. All accounts start at ${dollars(start,0)}. No real money or market feed is used.`;
 
+  const ui = { $, fmt, dollars, signed, pct, tone, icon, dot, pad, line, colors, assetColors, assetNames,
+    scenarios, names:league?.report.seats || originalSeats };
+  const challenge = league && createChallenge(ui, models[0], league.actors[0], base);
+  const research = league && createResearch(ui, league, (scenario, timing) => {
+    market = scenario;
+    outcome = "crash"; path = 0; step = steps; seat = 6; view = "equity"; solo = false;
+    settings = {...defaults(), delay:timing === "delayed" ? 1 : 0};
+    $("scenario").value = market;
+    recalculate(); location.hash = "replay";
+  });
+  if (league) {
+    document.querySelector(".version").textContent = $("build").textContent = "v2.1";
+    $("benchmark-title").textContent = "Original six-trader study";
+    $("method-sub").textContent = "Three trained policies and four rules compete for the same liquidity.";
+    $("market-method").textContent = "In the seven-trader market, opposing orders match at mid-price and pay a fee. Unmatched demand shares external depth and pays additional spread and impact costs. The original six-trader book routes all orders externally.";
+  }
+
   function download() {
     let rows;
     if (page === "replay") {
-      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units"]];
+      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units","crossed","delay","decision_step","matched_book","fixed_seventh","population"]];
       for (const frame of frames.slice(1)) frame.accounts.forEach((a, i) => {
         for (const trade of a.trades) rows.push([market, market === "shock" ? outcome : "", path + 1, seeds[settings.model], settings.fee, settings.depth, settings.shared,
           settings.shock, frame.t, seats[i], a.nav, a.cash, assetNames[trade.j], trade.price, frame.prices[trade.j], trade.action,
-          trade.requested, trade.amount, trade.cost, a.units[trade.j]]);
+          trade.requested, trade.amount, trade.cost, a.units[trade.j],trade.crossed,settings.delay,
+          trade.decided < 0 ? "" : trade.decided + 1,settings.expanded && settings.crossing && settings.shared,
+          settings.expanded && settings.rule,seats.length]);
       });
+    } else if (page === "challenge") {
+      rows = challenge.exportRows();
+    } else if (page === "research") {
+      rows = research.exportRows();
     } else {
       rows = [["scenario","agent","metric","mean","ci_low","ci_high","paths","training_seeds"]];
       const events = Object.entries(report.events).map(([k,v]) => ["event_" + k,v]);
       const groups = Object.entries(report.scenarios).concat(events);
-      for (const [name, data] of groups) seats.forEach((s,i) => {
+      for (const [name, data] of groups) originalSeats.forEach((s,i) => {
         for (const key of Object.keys(data).filter(k => !k.endsWith("_ci") && k !== "seed_returns")) {
           const bounds = data[key + "_ci"]?.[i] || ["",""];
           rows.push([name, s, key, data[key][i], ...bounds, report.paths, seeds.join(" ")]);
@@ -577,7 +722,7 @@
     const blob = new Blob([rows.map(row => row.join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"});
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = page === "replay" ? `marl-${market}-${pad(path+1)}.csv` : "marl-benchmarks.csv";
+    link.download = page === "replay" ? `marl-${market}-${pad(path+1)}.csv` : `marl-${page}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -586,14 +731,19 @@
   function route() {
     pause();
     const pages = ["replay", "benchmarks", "method"];
+    if (league) pages.push("challenge", "research");
     page = pages.includes(location.hash.slice(1)) ? location.hash.slice(1) : "replay";
     for (const p of pages) $(p).hidden = p !== page;
     document.querySelectorAll("nav a").forEach(el => {
-      if (el.hash === "#" + page) el.setAttribute("aria-current", "page");
+      if (el.hash === "#" + (league && page === "benchmarks" ? "research" : page)) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
     });
     $("export").hidden = page === "method";
-    $("export").title = page === "replay" ? "Export every step, trader and asset for this path" : "Export all scenario summaries";
+    $("export").title = page === "replay" ? "Export every step, trader and asset for this path" :
+      page === "challenge" ? "Export completed rounds" : "Export benchmark summaries";
+    $("context").textContent = page === "research" || page === "method" ? "Runs locally" : "Synthetic market";
+    if (page === "challenge") challenge.show();
+    if (page === "research") research.show();
     document.title = "MARL Trading · " + $(page).querySelector("h1").textContent;
     if (page === "benchmarks") renderBenchmark();
     if (page === "replay") render();
@@ -602,6 +752,7 @@
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => {
     if (page === "replay") drawChart();
+    if (page === "challenge") challenge.resize();
     if (page === "benchmarks") renderTraining();
   });
   recalculate();
