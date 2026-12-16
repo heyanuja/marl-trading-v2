@@ -1,0 +1,609 @@
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const {models, tapes, report, training, events} = JSON.parse($("bundle").textContent);
+  const {config, seats, seeds} = report;
+  const {steps, assets} = config;
+  const base = config.market;
+  const start = base.initial_wealth;
+  const colors = ["#c0f76b", "#b49aff", "#67baff", "#ff9386", "#ffbf69", "#a0acba"];
+  const assetColors = ["#68bbff", "#b397ff", "#ffa97d", "#8adec4", "#dd8ede"];
+  const assetNames = Array.from({length: assets}, (_, j) => "Asset " + String.fromCharCode(65 + j));
+  const symbols = ["growth", "shield", "momentum", "reverse", "adaptive", "hold"];
+  const descriptions = [
+    "Learns to maximize the compound growth of the portfolio.",
+    "Learns to grow the account while penalizing large negative steps.",
+    "Buys after recent gains and sells after losses using a fast moving average.",
+    "Trades against the same recent moves used by Momentum.",
+    "Uses a rolling estimate of whether recent moves will persist or reverse.",
+    "Keeps the original allocation untouched, including its cash balance.",
+  ];
+  const scenarios = {
+    rotation: ["Regime shifts", "Prices alternate between trends and reversals."],
+    trend: ["Trending", "Recent price changes tend to persist."],
+    reversal: ["Mean reversion", "Recent price changes tend to reverse."],
+    shock: ["Flash crash", "A sudden sell-off drains liquidity and raises volatility."],
+    noise: ["Pure noise", "Prices have no predictable drift. Trading still costs money."],
+  };
+  const icons = {
+    chart: "M3 3v18h18 M6 15l4-5 4 3 6-8",
+    bars: "M4 20v-8h3v8z M11 20V4h3v16z M18 20V8h3v12z",
+    book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+    download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+    wave: "M2 12h4l3-8 5 16 3-8h5",
+    left: "m15 6-6 6 6 6", right: "m9 6 6 6-6 6",
+    rewind: "M5 5v14m14 0L9 12l10-7z",
+    play: "m6 4 13 8-13 8z", pause: "M6 4h4v16H6zM14 4h4v16h-4z",
+    focus: "M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 12h8m-4-4v8",
+    sliders: "M3 7h3m4 0h11M3 17h11m4 0h3M6 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0m8 10a2 2 0 1 0 4 0 2 2 0 0 0-4 0",
+    bolt: "M13 2 4 14h7l-1 8 10-13h-8z", close: "M6 6l12 12M6 18 18 6",
+    growth: "m3 17 6-7 4 4 8-9m-7 0h7v7",
+    shield: "M12 2q5 4 9 4 0 12-9 16Q3 18 3 6q4 0 9-4Z M8 12l3 3 5-6",
+    momentum: "m4 18 6-6-6-6m9 12 6-6-6-6",
+    reverse: "M4 9q5-9 14-3l2 3m-5 0h5V4M20 15q-5 9-14 3l-2-3m5 0H4v5",
+    adaptive: "M2 15h3l4-9 6 12 4-9h3", hold: "M3 8h18v12H3zM8 8V5h8v3M3 13h18m-9-1v3",
+  };
+  const icon = name => `<svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
+  const dot = color => `<i class="dot" style="--color:${color}"></i>`;
+  const emblem = i => `<span class="emblem" style="--color:${colors[i]}">${icon(symbols[i])}</span>`;
+  const fmt = (x, digits = 2) => x.toLocaleString("en-US", {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  const dollars = (x, digits = 2) => "$" + fmt(x, digits);
+  const pct = (x, digits = 2) => fmt(100 * x, digits) + "%";
+  const signed = (x, suffix = "%") => (x >= 0.00005 ? "+" : "") + fmt(Math.abs(x) < .00005 ? 0 : 100 * x) + suffix;
+  const tone = value => value < -0.00005 ? "down" : value > 0.00005 ? "up" : "";
+  const pad = n => String(n).padStart(2, "0");
+  const options = Object.entries(scenarios).map(([key, pair]) => `<option value="${key}">${pair[0]}</option>`).join("");
+  document.querySelectorAll("[data-icon]").forEach(el => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
+  $("scenario").innerHTML = $("test-scenario").innerHTML = options;
+  $("model").innerHTML = seeds.map((n, i) => `<option value="${i}">Seed ${n}</option>`).join("");
+  $("scrub").max = steps;
+  const defaults = () => ({model: 0, fee: base.fee_bps, depth: 100, shared: true, shock: false});
+  const shockStep = Math.max(1, Math.round(steps * 0.6));
+  let settings = defaults();
+  let market = "rotation", path = 0, seat = 0, step = steps, view = "equity", outcome = "crash";
+  let frames, reference, timer, page = "replay", solo = false, layout;
+  const last = () => frames[step];
+  const account = () => last().accounts[seat];
+  const marketName = () => scenarios[market][0];
+
+  function recalculate() {
+    pause();
+    const {fee, depth, shared, model, shock} = settings;
+    const cfg = {...base, fee_bps: fee, depth: base.depth * depth / 100, shared};
+    const source = tapes[market][path];
+    const alternative = market === "shock" && outcome !== "crash";
+    const prices = alternative ? events[outcome][path] : source.prices;
+    const tape = Engine.stress({prices, depth:source.depth}, shockStep, shock ? 0.08 : 0);
+    frames = Engine.simulate(tape, models[model], cfg);
+    reference = alternative || shock || depth !== 100 || !shared || fee !== base.fee_bps
+      ? Engine.simulate(tapes[market][path], models[model], base) : null;
+    $("path-label").textContent = "Path " + pad(path + 1);
+    $("scenario-caption").textContent = market === "shock"
+      ? "Change the price jump while holding the other market shocks fixed." : scenarios[market][1];
+    $("event-settings").hidden = market !== "shock";
+    $("event-label").textContent = "Jump at step " + events.steps[path];
+    document.querySelectorAll("[data-outcome]").forEach(b => b.setAttribute("aria-pressed", b.dataset.outcome === outcome));
+    const changes = [
+      model > 0 && "Seed " + seeds[model],
+      fee !== base.fee_bps && fee + " bp fee",
+      depth !== 100 && depth + "% depth",
+      !shared && "Separate books",
+      shock && "−8% shock at step " + shockStep,
+    ].filter(Boolean);
+    $("changes").hidden = !changes.length;
+    $("changes").innerHTML = changes.map(x => `<span>${x}</span>`).join("") + '<button>Reset changes</button>';
+    $("shock").setAttribute("aria-pressed", shock);
+    $("shock").innerHTML = icon("bolt") + (shock ? "Undo shock" : "Inject shock");
+    $("shock").title = "Apply an 8% drop across all assets at step " + shockStep + ", then reduce depth for eight steps";
+    $("live").textContent = marketName() + ", path " + (path + 1) + ". " + changes.join(", ");
+    render();
+  }
+
+  function series() {
+    if (view === "prices") return assetNames.map((name, j) => ({
+      name, color: assetColors[j], data: frames.map(f => f.prices[j]),
+    }));
+    const rows = seats.map((name, i) => ({
+      name, color: colors[i], data: frames.map(f => view === "equity" ? f.accounts[i].nav : -f.accounts[i].dd),
+    })).filter((_, i) => !solo || i === seat);
+    if (reference) rows.push({
+      name: "Default settings", color: "#eff3fa", compare: true,
+      data: reference.map(f => view === "equity" ? f.accounts[seat].nav : -f.accounts[seat].dd),
+    });
+    return rows;
+  }
+
+  function line(points, x, y) {
+    return points.map((value, t) => (t ? "L" : "M") + x(t).toFixed(2) + "," + y(value).toFixed(2)).join("");
+  }
+
+  function drawChart() {
+    const svg = $("chart");
+    const w = svg.clientWidth, h = svg.clientHeight;
+    if (w < 140 || h < 100) return;
+    const rows = series();
+    const selected = view === "prices" ? -1 : solo ? 0 : seat;
+    const small = w < 470;
+    const left = view === "equity" ? (small ? 51 : 60) : 43;
+    const right = w - (small ? 10 : 18);
+    const top = 17, bottom = h - 29;
+    const values = rows.flatMap(r => r.data);
+    const low = Math.min(...values), high = Math.max(...values);
+    const span = Math.max(high - low, 0.0001);
+    const raw = span / 5, power = 10 ** Math.floor(Math.log10(raw));
+    const grid = power * [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(v => v >= raw / power);
+    const min = Math.floor(low / grid) * grid;
+    const max = Math.max(min + grid, Math.ceil(high / grid) * grid);
+    const x = t => left + (right - left) * t / steps;
+    const y = value => top + (max - value) / (max - min) * (bottom - top);
+    const tick = v => view === "drawdown" ? pct(v, grid < .01 ? 1 : 0) : dollars(v, grid < 1 ? 1 : 0);
+    const baseValue = view === "equity" ? start : view === "prices" ? 100 : 0;
+    const highlight = rows[selected]?.color;
+    let content = `<defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${highlight || "#fff"}" stop-opacity=".12"/>
+      <stop offset="100%" stop-color="${highlight || "#fff"}" stop-opacity="0"/>
+      </linearGradient></defs>`;
+    for (let k = 0; k <= Math.round((max - min) / grid); k++) {
+      const value = min + k * grid;
+      content += `<path d="M${left} ${y(value)}H${right}" stroke="#2a2f35" stroke-dasharray="3 4"/>
+        <text x="${left - 10}" y="${y(value) + 4}" text-anchor="end">${tick(Math.abs(value) < 1e-7 ? 0 : value)}</text>`;
+    }
+    const divisions = Math.min(steps, small ? 4 : 6);
+    for (let k = 0; k <= divisions; k++) {
+      const t = Math.round(k * steps / divisions);
+      content += `<text x="${x(t)}" y="${h - 5}" text-anchor="middle">${t}</text>`;
+    }
+    content += `<path d="M${left} ${y(baseValue)}H${right}" stroke="#858f9b" stroke-opacity=".5" stroke-dasharray="5 4"/>`;
+    if (market === "shock") {
+      const ex = x(events.steps[path]);
+      content += `<path d="M${ex} ${top}V${bottom}" stroke="#e2e9f4" stroke-opacity=".55" stroke-dasharray="4 4"/>
+        <text x="${ex-5}" y="${top+4}" text-anchor="end">Event</text>`;
+    }
+    if (settings.shock) {
+      const sx = x(shockStep);
+      content += `<path d="M${sx} ${top}V${bottom}" stroke="#ffb578" stroke-opacity=".7" stroke-dasharray="2 3"/>
+        <text x="${sx + 5}" y="${top + 3}" style="fill:#ffb578">−8%</text>`;
+    }
+    const plots = rows.map((r, i) => {
+      const active = i === selected, stroke = active ? 2.5 : view === "prices" ? 2 : 1.5;
+      const path = line(r.data.slice(0, step + 1), x, y);
+      const end = y(r.data[step]);
+      const opacity = active || view === "prices" ? 1 : .77;
+      const dashed = r.compare ? 'stroke-dasharray="2 4"' : r.name === seats[5] && !active ? 'stroke-dasharray="5 4"' : "";
+      return `<g opacity="${opacity}">
+        ${active ? `<path fill="url(#shade)" d="${path}L${x(step)} ${bottom}H${left}Z"/>` : ""}
+        <path d="${path}" stroke="${r.color}" fill="none" stroke-width="${stroke}" stroke-linejoin="round" stroke-linecap="round" ${dashed}/>
+        ${active ? `<circle cx="${x(step)}" cy="${end}" r="8" fill="${r.color}" opacity=".19"/>` : ""}
+        <circle cx="${x(step)}" cy="${end}" r="${active ? 4.5 : 2.5}" fill="${r.color}" stroke="#13161a" stroke-width="1.3"/></g>`;
+    });
+    if (selected >= 0) plots.push(plots.splice(selected, 1)[0]);
+    if (step < steps) content += `<path d="M${x(step)} ${top}V${bottom}" stroke="#7e8791" stroke-dasharray="3 3"/>`;
+    svg.innerHTML = content + plots.join("") + '<g id="crosshair"></g>';
+    svg.setAttribute("aria-label", (view === "prices" ? "Asset prices" : "Portfolio " + view) + " through step " + step);
+    layout = {rows, left, right, x, y, w, h, top, bottom};
+    $("tooltip").hidden = true;
+  }
+
+  function pointAt(event) {
+    const local = event.clientX - $("chart").getBoundingClientRect().left;
+    const {left, right} = layout;
+    return Math.min(steps, Math.max(0, Math.round((local - left) * steps / (right - left))));
+  }
+
+  $("chart").onpointermove = event => {
+    if (!layout || timer) return;
+    const {rows, x, y, top, bottom, w} = layout;
+    const t = Math.min(step, pointAt(event));
+    const tip = $("tooltip");
+    $("crosshair").innerHTML = `<path d="M${x(t)} ${top}V${bottom}" stroke="#8a939d" stroke-dasharray="4 4"/>` +
+      rows.map(r => `<circle cx="${x(t)}" cy="${y(r.data[t])}" r="3.5" fill="${r.color}" stroke="#14171c"/>`).join("");
+    tip.innerHTML = `<span class="dim">Step ${t}</span>` + rows.map(r =>
+      `<div>${dot(r.color)}${r.name}<strong>${view === "drawdown" ? pct(r.data[t]) : dollars(r.data[t])}</strong></div>`
+    ).join("");
+    tip.hidden = false;
+    tip.style.top = "10px";
+    tip.style.left = Math.max(0, x(t) + 208 > w ? x(t) - 204 : x(t) + 12) + "px";
+  };
+  $("chart").onpointerleave = () => {
+    $("tooltip").hidden = true;
+    if ($("crosshair")) $("crosshair").innerHTML = "";
+  };
+  $("chart").onclick = e => { if (layout) setStep(pointAt(e)); };
+
+  function showValue() {
+    const a = account();
+    const change = a.nav / start - 1;
+    const priceView = view === "prices";
+    $("focus-label").innerHTML = priceView ? "Asset prices" : dot(colors[seat]) + seats[seat] +
+      '<span class="dim">/</span><span class="sub">' + (view === "equity" ? "Equity" : "Drawdown") + "</span>";
+    $("main-change").hidden = priceView;
+    $("comparison-label").hidden = !reference || priceView;
+    if (reference && !priceView) {
+      const baseline = reference[step].accounts[seat];
+      const difference = view === "equity" ? (a.nav - baseline.nav) / start : baseline.dd - a.dd;
+      $("comparison-label").innerHTML = `<i></i>Default settings <span class="${tone(difference)}">${signed(difference," pp")} vs. default</span>`;
+    }
+    $("main-value").classList.toggle("price-labels", priceView);
+    if (priceView) {
+      $("main-value").innerHTML = assetNames.map((name, j) =>
+        `<span>${dot(assetColors[j])}${name} ${dollars(last().prices[j])}</span>`).join("");
+    } else {
+      $("main-value").textContent = view === "equity" ? dollars(a.nav) : pct(-a.dd);
+      $("main-change").className = view === "equity" ? tone(change) : "down";
+      $("main-change").textContent = view === "equity" ? signed(change) : "Max " + pct(-a.maxDD);
+    }
+    document.querySelectorAll("#views button").forEach(button =>
+      button.setAttribute("aria-pressed", view === button.dataset.view));
+  }
+
+  function spark(i) {
+    const amounts = frames.slice(0, step + 1).map(f => f.accounts[i].nav);
+    const low = Math.min(...amounts), span = Math.max(1, Math.max(...amounts) - low);
+    const path = line(amounts, t => 64 * t / Math.max(1, step), v => 24 - 21 * (v - low) / span);
+    return `<svg class="spark" viewBox="0 0 64 27" preserveAspectRatio="none" aria-hidden="true">
+      <path d="${path}" fill="none" stroke="${colors[i]}" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+
+  function rankSeats() {
+    const field = $("rank").value;
+    const order = last().accounts.map((a, i) => ({i, v: a[field]}))
+      .sort((a, b) => field === "nav" ? b.v - a.v : a.v - b.v);
+    const active = document.activeElement?.dataset.seat;
+    $("ranks").innerHTML = order.map(({i, v}, idx) => {
+      const value = field === "nav" ? v / start - 1 : -v;
+      const label = field === "nav" ? signed(value) : field === "cost" ? dollars(v) : pct(value);
+      return `<button class="rank" data-seat="${i}" style="--color:${colors[i]}" aria-pressed="${seat === i}" title="${descriptions[i]}">
+        <span class="rank-num">${idx + 1}</span>${emblem(i)}<span class="trader-name">${seats[i]}</span>
+        ${spark(i)}<span class="rank-return ${field === "nav" ? tone(value) : ""}">${label}</span></button>`;
+    }).join("");
+    if (active !== undefined) document.querySelector(`[data-seat="${active}"]`).focus({preventScroll:true});
+    $("solo").setAttribute("aria-pressed", solo);
+    $("solo").innerHTML = icon("focus") + (solo ? "Show all" : "Isolate selected");
+    $("solo").disabled = view === "prices";
+  }
+
+  function showAccount() {
+    const a = account();
+    const weights = a.units.map((u, j) => u * last().prices[j] / a.nav).concat(a.cash / a.nav);
+    const names = assetNames.concat("Cash");
+    const fills = assetColors.slice(0, assets).concat("#828a95");
+    const mix = weights.map((w, j) => w > .0001 ?
+      `<span style="--color:${fills[j]}; flex:${w}" title="${names[j]} · ${pct(w,1)}"></span>` : "").join("");
+    const holdings = weights.map((w, j) =>
+      `<div>${dot(fills[j])}${names[j]} <b>${pct(w, 1)}</b></div>`).join("");
+    $("account").innerHTML = `<div class="panel-head"><h2>Allocation</h2><span class="inline sub">${dot(colors[seat])}${seats[seat]}</span></div>
+      <div class="allocation">${mix}</div><div class="holdings">${holdings}</div>
+      <div class="stats"><div>Max drawdown<b>${pct(-a.maxDD)}</b></div><div>Costs<b>${dollars(a.cost)}</b></div>
+      <div>Fill rate<b>${a.wanted ? pct(a.filled / a.wanted,1) : "—"}</b></div></div>
+      <p class="description">${descriptions[seat]}</p>`;
+  }
+
+  function tradeRows(limit) {
+    const rows = [];
+    for (let t = limit; t > 0; t--) {
+      for (const trade of frames[t].accounts[seat].trades) {
+        if (Math.abs(trade.amount) >= .005) rows.push({t, ...trade});
+      }
+    }
+    return rows;
+  }
+
+  function showLedger() {
+    $("trader-label").innerHTML = dot(colors[seat]) + seats[seat];
+    const mode = $("filter").value;
+    const rows = tradeRows(step).filter(x => mode === "all" || (x.amount > 0 ? "buy" : "sell") === mode);
+    const html = rows.map(r => `<tr data-step="${r.t}" data-asset="${r.j}">
+      <td><button class="trade-link" title="Inspect fill" aria-label="Inspect ${assetNames[r.j]} fill at step ${r.t}">${pad(r.t)}${icon("right")}</button></td><td><span class="asset">${dot(assetColors[r.j])}${assetNames[r.j]}</span></td>
+      <td><span class="side ${tone(r.amount)}">${r.amount > 0 ? "Buy" : "Sell"}</span></td>
+      <td class="mid-price">${dollars(r.price)}</td><td>${dollars(Math.abs(r.amount))}</td><td>${dollars(r.cost)}</td>
+      <td>${pct(r.amount / r.requested, 0)}</td></tr>`).join("");
+    $("ledger").innerHTML = rows.length ? `<table><thead><tr><th>Step</th><th>Asset</th><th>Side</th>
+      <th class="mid-price">Mid-price</th><th>Filled</th><th>Cost</th><th>Fill rate</th></tr></thead><tbody>${html}</tbody></table>` :
+      `<p class="empty">${seat === 5 ? "Buy & hold keeps its starting portfolio throughout the episode." : step === 0 ? "Play the market to see trades." : "No matching fills through this step."}</p>`;
+    $("ledger").scrollTop = 0;
+  }
+
+  function inspectTrade(t, j) {
+    pause();
+    render();
+    const frame = frames[t], a = frame.accounts[seat], prev = frames[t - 1].accounts[seat];
+    const trade = a.trades[j];
+    const size = Math.abs(trade.amount), requested = Math.abs(trade.requested);
+    const raw = trade.action * prev.nav * base.max_order;
+    const fee = size * settings.fee / 10000;
+    const spread = size * base.half_spread_bps / 10000;
+    const impact = Math.max(0, trade.cost - fee - spread);
+    const pnl = (frame.prices[j] - trade.price) * a.units[j] - trade.cost;
+    const direction = amount => amount > 0 ? "Buy" : amount < 0 ? "Sell" : "Hold";
+    const sizeLabel = amount => direction(amount) + " " + dollars(Math.abs(amount));
+    const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    const prior = Math.tanh(config.ppo.prior_scale * trade.forecast) * prev.nav * base.max_order;
+    const referenceOrder = seat < 2 ? row("Rule alone, same balance", sizeLabel(prior)) : "";
+    const title = direction(trade.amount) + " " + assetNames[j];
+    $("trade-title").textContent = title;
+    $("trade-body").innerHTML = `<div class="inline sub">${dot(colors[seat])}${seats[seat]} · Step ${t} · ${marketName()}</div>
+      <h3>Order decision</h3><dl>${referenceOrder}
+      ${row("Strategy order",sizeLabel(raw))}${row("After cash and inventory limits",dollars(requested))}
+      ${row("Filled at mid-price",dollars(size) + " · " + pct(size / requested,1))}</dl>
+      <h3>Execution</h3><dl>
+      ${row("Units at " + dollars(trade.price),fmt(size / trade.price,4))}
+      ${row("Trading fee",dollars(fee,3))}${row("Half-spread",dollars(spread,3))}
+      ${row("Market impact",dollars(impact,3))}${row("Total costs",dollars(trade.cost,3))}</dl>
+      <p class="note">${assetNames[j]} closed at ${dollars(frame.prices[j])}. Including existing holdings and this fill’s costs, it contributed <b class="${tone(pnl)}">${pnl < 0 ? "−" : "+"}${dollars(Math.abs(pnl))}</b> to this step’s change in equity.</p>`;
+    $("jump").onclick = () => {
+      $("trade-details").close();
+      setStep(t);
+      $("replay-title").scrollIntoView({block:"start"});
+    };
+    $("trade-details").showModal();
+  }
+  $("ledger").onclick = e => {
+    const row = e.target.closest("[data-step]");
+    if (row) inspectTrade(Number(row.dataset.step), Number(row.dataset.asset));
+  };
+  $("close-trade").onclick = () => $("trade-details").close();
+  $("trade-details").onclick = e => { if (e.target === $("trade-details")) $("trade-details").close(); };
+
+  function render() {
+    $("scrub").value = step;
+    $("scrub").style.setProperty("--progress", pct(step / steps));
+    $("counter").innerHTML = `<b>${pad(step)}</b> / ${steps}`;
+    $("play").innerHTML = timer ? icon("pause") + "Pause" : icon("play") + (step === steps ? "Replay" : "Play");
+    showValue();
+    drawChart();
+    rankSeats();
+    showAccount();
+    showLedger();
+  }
+
+  function setStep(t) {
+    pause();
+    step = Math.min(steps, Math.max(0, t));
+    render();
+  }
+  function pause() {
+    clearInterval(timer);
+    timer = null;
+  }
+  function play() {
+    if (timer) { pause(); render(); return; }
+    if (step >= steps) step = 0;
+    timer = setInterval(() => {
+      step++;
+      if (step >= steps) pause();
+      render();
+    }, 160 / Number($("speed").value));
+    render();
+  }
+  $("play").onclick = play;
+  $("rewind").onclick = () => setStep(0);
+  $("speed").onchange = () => { if (timer) { pause(); play(); } };
+  $("scrub").oninput = e => setStep(Number(e.target.value));
+  $("ranks").onclick = e => {
+    const match = e.target.closest("[data-seat]");
+    if (match) { seat = Number(match.dataset.seat); if (view === "prices") view = "equity"; render(); }
+  };
+  $("rank").onchange = rankSeats;
+  $("filter").onchange = showLedger;
+  $("views").onclick = e => { if (e.target.dataset.view) { view = e.target.dataset.view; render(); } };
+  $("solo").onclick = () => { solo = !solo; render(); };
+  $("shock").onclick = () => { settings.shock = !settings.shock; recalculate(); };
+  $("scenario").onchange = e => { market = e.target.value; outcome = "crash"; recalculate(); };
+  $("outcomes").onclick = e => {
+    if (e.target.dataset.outcome) { outcome = e.target.dataset.outcome; recalculate(); }
+  };
+  function changePath(delta) {
+    const count = tapes[market].length;
+    path = (path + delta + count) % count;
+    recalculate();
+  }
+  $("prev-path").onclick = () => changePath(-1);
+  $("next-path").onclick = () => changePath(1);
+  $("prev-path").disabled = $("next-path").disabled = tapes[market].length <= 1;
+  $("changes").onclick = e => { if (e.target.matches("button")) { settings = defaults(); recalculate(); } };
+  document.addEventListener("keydown", e => {
+    if (page !== "replay" || $("trade-details").open || $("drawer").open || e.target !== document.body || e.metaKey || e.altKey || e.ctrlKey) return;
+    if (["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+      e.preventDefault();
+      if (e.code === "Space") play();
+      else setStep(step + (e.code === "ArrowLeft" ? -1 : 1));
+    }
+  });
+
+  function sliders() {
+    for (const name of ["fee", "depth"]) {
+      const el = $(name);
+      el.style.setProperty("--progress", pct((el.value - el.min) / (el.max - el.min)));
+      $(name + "-output").textContent = el.value + (name === "depth" ? "%" : " bp");
+    }
+  }
+  function fillForm(s) {
+    for (const key of ["model", "fee", "depth"]) $(key).value = s[key];
+    $("shared").checked = s.shared;
+    sliders();
+  }
+  $("settings").onclick = () => { pause(); render(); fillForm(settings); $("drawer").showModal(); };
+  $("close").onclick = () => $("drawer").close();
+  $("drawer").onclick = e => { if (e.target === $("drawer")) $("drawer").close(); };
+  $("reset-settings").onclick = () => fillForm(defaults());
+  $("fee").oninput = $("depth").oninput = sliders;
+  $("settings-form").onsubmit = e => {
+    e.preventDefault();
+    settings = {model: Number($("model").value), fee: Number($("fee").value), depth: Number($("depth").value),
+      shared: $("shared").checked, shock: settings.shock};
+    $("drawer").close();
+    recalculate();
+  };
+
+  function showMix() {
+    const weight = Number($("mix").value), share = weight / 100;
+    const rest = Object.entries(report.scenarios).filter(([name]) => name !== "shock");
+    const average = i => rest.reduce((s, [, group]) => s + group.return[i], 0) / rest.length;
+    const result = i => share * report.scenarios.shock.return[i] + (1 - share) * average(i);
+    const gap = result(0) - result(4);
+    const ci = report.crash_mix_ci?.[weight];
+    $("mix-label").textContent = weight + "%";
+    $("mix").style.setProperty("--progress", weight + "%");
+    $("mix-summary").innerHTML = [0,4].map(i => `<span>${dot(colors[i])}${seats[i]}<b>${signed(result(i))}</b></span>`).join("");
+    $("mix-effect").innerHTML = `<span class="sub">Growth minus adaptive</span>
+      <strong class="${tone(gap)}">${signed(gap," pp")}</strong>
+      <small>${ci ? `95% interval [${fmt(ci[0]*100)}, ${fmt(ci[1]*100)}] pp` : "Single path per scenario"}</small>`;
+  }
+  $("mix").oninput = showMix;
+  $("equal-weight").onclick = () => { $("mix").value = 20; showMix(); };
+
+  function openPath(name) {
+    market = name; outcome = "crash"; path = 0; step = steps; seat = 0; view = "equity";
+    solo = false; settings = defaults(); $("scenario").value = market;
+    recalculate(); location.hash = "replay";
+  }
+  $("compare-event").onclick = () => openPath("shock");
+  $("event-note").textContent = `The event time, background moves and liquidity squeeze are identical across arms. Before the event, Growth PPO held ${pct(report.pre_event_cash[0],1)} cash on average and the adaptive rule held ${pct(report.pre_event_cash[4],1)}. Each row shows mean full-episode returns.`;
+  const eventLabels = {crash:"Crash", neutral:"No jump", rally:"Rally"};
+  $("events").innerHTML = `<table><thead><tr><th>Price jump</th><th>Growth PPO</th><th>Defensive PPO</th>
+      <th>Adaptive rule</th><th>Growth minus adaptive</th><th>95% interval</th></tr></thead><tbody>` +
+    Object.entries(report.events).map(([key,r]) => {
+      const gap = r.vs_rule[0], ci = r.vs_rule_ci?.[0];
+      return `<tr><td>${eventLabels[key]}</td>${[0,1,4].map(i => `<td>${signed(r.return[i])}</td>`).join("")}
+        <td class="${tone(gap)}">${signed(gap," pp")}</td>
+        <td>${ci ? `[${fmt(ci[0]*100)}, ${fmt(ci[1]*100)}] pp` : "—"}</td></tr>`;
+    }).join("") + "</tbody></table>";
+
+  const metricText = {
+    return: ["Mean net return", "Change in portfolio value after all costs over a full episode."],
+    vs_hold: ["Against buy & hold", "Net return minus the passive account on the same path, in percentage points."],
+    vs_rule: ["Against the adaptive rule", "Net return minus the fixed rule that trades the same lagged signal as the learned traders."],
+    shared_effect: ["The price of competition", "Shared book minus separate books, with the same prices and policies. Negative values indicate a cost to sharing liquidity."],
+    prior_effect: ["Does the rule help?", "Guided PPO minus retrained PPO without the rule starting point. The control still observes the same features. Both trained seats change together."],
+  };
+  if (!report.scenarios.rotation.prior_effect) $("metric").querySelector('[value="prior_effect"]').remove();
+
+  function renderBenchmark() {
+    const name = $("test-scenario").value, metric = $("metric").value;
+    const data = report.scenarios[name], means = data[metric], ci = data[metric + "_ci"];
+    const suffix = metric === "return" ? "%" : " pp";
+    const indices = (metric === "prior_effect" ? [0, 1] : seats.map((_, i) => i)).sort((a,b) => means[b] - means[a]);
+    const bounds = indices.flatMap(i => ci ? ci[i] : [means[i]]);
+    const min = Math.min(0, ...bounds), range = Math.max(.00001, Math.max(0, ...bounds) - min);
+    const offset = value => 100 * (value - min) / range;
+    const zero = offset(0);
+    const caption = `${report.paths.toLocaleString("en-US")} paths per scenario · ${seeds.length} training seed${seeds.length === 1 ? "" : "s"} · ${steps} steps per path`;
+    $("test-caption").textContent = caption;
+    $("comparison").innerHTML = indices.map(i => {
+      const end = offset(means[i]), bar = Math.abs(end - zero);
+      const whisker = ci ? `<span class="whisker" style="left:${offset(ci[i][0])}%;width:${offset(ci[i][1]) - offset(ci[i][0])}%"></span>` : "";
+      return `<div class="estimate" style="--color:${colors[i]}">
+        <div class="inline">${dot(colors[i])}${seats[i]}</div>
+        <div class="track"><span class="zero" style="left:${zero}%"></span>
+          <span class="bar" style="left:${Math.min(end, zero)}%;width:${bar}%"></span>${whisker}
+          <span class="pin" style="left:${end}%"></span></div>
+        <div class="point">${signed(means[i], suffix)}${ci ? `<small>[${fmt(ci[i][0] * 100)}, ${fmt(ci[i][1] * 100)}]</small>` : ""}</div>
+      </div>`;
+    }).join("");
+    $("comparison-note").textContent = ci ? "Whiskers and brackets show 95% bootstrap intervals across price paths. Each path is averaged over training seeds first." : "One path only. More paths are needed for uncertainty intervals.";
+    const [title, detail] = metricText[metric];
+    $("interpretation").innerHTML = `<div class="eyebrow">${scenarios[name][0]}</div><h2>${title}</h2><p>${detail}</p>` +
+      [0,1].map(i => {
+        const evidence = ci && ci[i][0] <= 0 && ci[i][1] >= 0 ? "Interval includes zero" :
+          ci ? "Interval excludes zero" : "Single test path";
+        return `<div class="readout">${emblem(i)}<div><b>${seats[i]}</b><small>${evidence}</small></div>
+          <span class="${tone(means[i])}">${signed(means[i], suffix)}</span></div>`;
+      }).join("") + '<button id="open-path" class="text-link">Replay the first path →</button>';
+    $("open-path").onclick = () => openPath(name);
+    $("results-table").innerHTML = `<table><thead><tr><th>Strategy</th><th>Mean return</th><th>10th percentile</th>
+      <th>Avg. max drawdown</th><th>Turnover</th><th>Costs</th><th>Avg. cash</th><th>Unfilled</th></tr></thead><tbody>` +
+      seats.map((s, i) => `<tr><td><span class="asset">${dot(colors[i])}${s}</span></td>
+        <td class="${tone(data.return[i])}">${signed(data.return[i])}</td><td>${signed(data.p10[i])}</td><td>${pct(-data.drawdown[i])}</td>
+        <td>${fmt(data.turnover[i],1)}×</td><td>${pct(data.cost[i])}</td><td>${pct(data.cash[i],1)}</td><td>${i === 5 ? "—" : pct(data.unfilled[i],1)}</td></tr>`).join("") +
+      "</tbody></table>";
+    renderTraining();
+    showMix();
+  }
+  $("test-scenario").onchange = $("metric").onchange = renderBenchmark;
+
+  function renderTraining() {
+    if (!report.updates) { $("training").hidden = true; return; }
+    const window = Math.min(20, report.updates);
+    const lines = [0,1].map(i => Array.from({length: report.updates}, (_, t) => {
+      const first = Math.max(0, t + 1 - window);
+      return training.reduce((s, run) => s + run.slice(first, t + 1).reduce((a,b) => a + b[i], 0), 0) / (training.length * (t + 1 - first));
+    }));
+    const low = Math.min(0, ...lines.flat()), high = Math.max(.0001, ...lines.flat());
+    const width = Math.max(280, $("training").clientWidth - 48);
+    const x = t => 58 + (width - 80) * t / Math.max(1, report.updates - 1);
+    const y = v => 12 + 140 * (high - v) / (high - low);
+    let contents = "";
+    for (let j = 0; j < 5; j++) {
+      const v = low + (high - low) * j / 4;
+      contents += `<text x="47" y="${y(v)+4}" text-anchor="end">${pct(v,1)}</text>
+        <path d="M58 ${y(v)}H${width-22}" stroke="#30343b" stroke-dasharray="3 4"/>`;
+    }
+    const count = Math.min(report.updates - 1, width > 500 ? 8 : 4);
+    for (let j = 0; j <= count; j++) {
+      const t = Math.round((report.updates - 1) * j / Math.max(1, count));
+      contents += `<text x="${x(t)}" y="175" text-anchor="middle">${t+1}</text>`;
+    }
+    $("training").innerHTML = `<div class="panel-head"><h2>Training returns</h2><div class="inline sub">${dot(colors[0])}Growth ${dot(colors[1])}Defensive</div></div>
+      <svg role="img" aria-label="Mean training return by PPO update" class="mini" width="${width}" height="186">${contents}` +
+      lines.map((l,i) => `<path d="${line(l,x,y)}" fill="none" stroke="${colors[i]}" stroke-width="2" stroke-linejoin="round"/>`).join("") +
+      `</svg><p class="note">Trailing ${window}-update average across training markets and seeds. The agents explore during training. These returns are separate from the held-out comparisons above.</p>`;
+  }
+
+  $("strategy-list").innerHTML = seats.map((name,i) =>
+    `<div class="strategy">${emblem(i)}<div><h3>${name}</h3><p>${descriptions[i]}</p></div></div>`).join("");
+  $("protocol").textContent = `We train ${seeds.length} model pair${seeds.length === 1 ? "" : "s"}. Each pair receives ${report.updates} PPO updates with ${config.markets} simultaneous markets of ${steps} steps each. The two PPO traders learn together. Evaluation uses fresh paths and no parameter updates.`;
+  $("control-note").textContent = `The fixed market has a ${base.fee_bps} bp fee, a ${base.half_spread_bps} bp half-spread and up to ${base.impact_bps} bp of impact per side. All accounts start at ${dollars(start,0)}. No real money or market feed is used.`;
+
+  function download() {
+    let rows;
+    if (page === "replay") {
+      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units"]];
+      for (const frame of frames.slice(1)) frame.accounts.forEach((a, i) => {
+        for (const trade of a.trades) rows.push([market, market === "shock" ? outcome : "", path + 1, seeds[settings.model], settings.fee, settings.depth, settings.shared,
+          settings.shock, frame.t, seats[i], a.nav, a.cash, assetNames[trade.j], trade.price, frame.prices[trade.j], trade.action,
+          trade.requested, trade.amount, trade.cost, a.units[trade.j]]);
+      });
+    } else {
+      rows = [["scenario","agent","metric","mean","ci_low","ci_high","paths","training_seeds"]];
+      const events = Object.entries(report.events).map(([k,v]) => ["event_" + k,v]);
+      const groups = Object.entries(report.scenarios).concat(events);
+      for (const [name, data] of groups) seats.forEach((s,i) => {
+        for (const key of Object.keys(data).filter(k => !k.endsWith("_ci") && k !== "seed_returns")) {
+          const bounds = data[key + "_ci"]?.[i] || ["",""];
+          rows.push([name, s, key, data[key][i], ...bounds, report.paths, seeds.join(" ")]);
+        }
+      });
+    }
+    const blob = new Blob([rows.map(row => row.join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = page === "replay" ? `marl-${market}-${pad(path+1)}.csv` : "marl-benchmarks.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  $("export").onclick = download;
+
+  function route() {
+    pause();
+    const pages = ["replay", "benchmarks", "method"];
+    page = pages.includes(location.hash.slice(1)) ? location.hash.slice(1) : "replay";
+    for (const p of pages) $(p).hidden = p !== page;
+    document.querySelectorAll("nav a").forEach(el => {
+      if (el.hash === "#" + page) el.setAttribute("aria-current", "page");
+      else el.removeAttribute("aria-current");
+    });
+    $("export").hidden = page === "method";
+    $("export").title = page === "replay" ? "Export every step, trader and asset for this path" : "Export all scenario summaries";
+    document.title = "MARL Trading · " + $(page).querySelector("h1").textContent;
+    if (page === "benchmarks") renderBenchmark();
+    if (page === "replay") render();
+    window.scrollTo(0,0);
+  }
+  window.addEventListener("hashchange", route);
+  window.addEventListener("resize", () => {
+    if (page === "replay") drawChart();
+    if (page === "benchmarks") renderTraining();
+  });
+  recalculate();
+  route();
+})();

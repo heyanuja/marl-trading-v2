@@ -1,7 +1,4 @@
-torch
-gymnasium
-numpy
-pandas
-matplotlib
-wandb
-seaborn
+# CPU reference environment for the published run, Python 3.11
+numpy==1.26.4
+gymnasium==1.0.0
+torch==2.6.0
