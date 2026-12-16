@@ -59,9 +59,9 @@ def policy_loss(logp, old_logp, advantage, clip):
 
 
 class PPOAgent:
-    def __init__(self, config=DEFAULT_PPO):
+    def __init__(self, config=DEFAULT_PPO, *, model=None):
         self.config = config
-        self.model = ActorCritic(prior_scale=config.prior_scale)
+        self.model = model if model is not None else ActorCritic(prior_scale=config.prior_scale)
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=config.learning_rate, eps=1e-5)
 
     @torch.no_grad()
@@ -74,12 +74,16 @@ class PPOAgent:
     def act(self, obs):
         return self.model.mean(obs).tanh()
 
-    def update(self, obs, peers, latent, old_logp, reward):
+    def update(self, obs, peers, latent, old_logp, reward, *, baseline=None):
         cfg = self.config
         with torch.no_grad():
             values = self.model.value(obs, peers)
             adv = advantages(reward, values, cfg.gamma, cfg.gae_lambda)
             target = values + adv
+            if baseline is not None:
+                if baseline.shape != adv.shape:
+                    raise ValueError("Align the action-independent baseline with each transition")
+                adv = adv - baseline
             adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
 
         data = [x.flatten(0, 1) for x in (obs, peers, latent, old_logp, adv, target)]

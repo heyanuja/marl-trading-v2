@@ -9,6 +9,8 @@ from torch.nn import functional as F
 
 from src.environment.trading_env import Feature
 
+BASE_INPUTS = len(Feature)
+
 
 def layer(n_in, n_out, gain=2**0.5):
     module = nn.Linear(n_in, n_out)
@@ -32,20 +34,21 @@ def log_probability(dist, latent):
 class ActorCritic(nn.Module):
     """Pool across assets without attaching a learned identity to any ticker."""
 
-    def __init__(self, hidden=32, prior_scale=2.0):
+    def __init__(self, hidden=32, prior_scale=2.0, *, inputs=BASE_INPUTS, prior_index=Feature.FORECAST):
         super().__init__()
         self.prior_scale = prior_scale
-        self.encode = nn.Sequential(layer(len(Feature), hidden), nn.Tanh())
+        self.prior_index = prior_index
+        self.encode = nn.Sequential(layer(inputs, hidden), nn.Tanh())
         self.actor = nn.Sequential(layer(2 * hidden, hidden), nn.Tanh(), layer(hidden, 1, gain=0.01))
         self.log_std = nn.Parameter(torch.tensor(-0.8))
-        self.critic_encode = nn.Sequential(layer(len(Feature) + 3, hidden), nn.Tanh())
+        self.critic_encode = nn.Sequential(layer(inputs + 3, hidden), nn.Tanh())
         self.critic = nn.Sequential(layer(hidden, hidden), nn.Tanh(), layer(hidden, 1, gain=1.0))
 
     def mean(self, obs):
         features = self.encode(obs)
         context = features.mean(dim=-2, keepdim=True).expand_as(features)
         adjustment = self.actor(torch.cat((features, context), dim=-1)).squeeze(-1)
-        return self.prior_scale * obs[..., Feature.FORECAST] + adjustment
+        return self.prior_scale * obs[..., self.prior_index] + adjustment
 
     def distribution(self, obs):
         return Normal(self.mean(obs), self.log_std.clamp(-3, 0.5).exp(), validate_args=False)
