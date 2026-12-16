@@ -62,3 +62,26 @@ def test_browser_matches_native_execution(shared, assets, scenario):
     run.train_step()
     tape = synthetic_tape(82, 96, 1, assets, scenario)
     compare_engines(run, tape, replace(STANDARD, shared=shared, depth=0.12, fee_bps=9))
+
+
+def test_portable_demo_matches_sources_and_saved_experiment():
+    """Catch a stale HTML bundle, even without a browser installed."""
+    folder = ROOT / "examples" / "study"
+    html = (ROOT / "demo.html").read_text(encoding="utf-8")
+    for filename in ("style.css", "app.js", "engine.js"):
+        assert (ROOT / "src" / "visualization" / filename).read_text(encoding="utf-8") in html
+    assert "{{" not in html
+    marker = '<script type="application/json" id="bundle">'
+    bundle = json.loads(html.split(marker)[1].split("</script>")[0])
+    report = json.loads((folder / "benchmark.json").read_text())
+    assert bundle["report"] == report
+    for seed, actors in zip(report["seeds"], bundle["models"], strict=True):
+        fit = Experiment.load(folder / f"seed-{seed}.pt")
+        assert len(fit.history) == report["updates"]
+        assert actors == [export_actor(agent) for agent in fit.agents]
+    for j, (scenario, paths) in enumerate(bundle["tapes"].items()):
+        cfg = report["config"]
+        tape = synthetic_tape([1, report["test_seed"], j], cfg["steps"], len(paths), cfg["assets"], scenario)
+        for k, path in enumerate(paths):
+            np.testing.assert_allclose(path["prices"], tape.prices[:, k], rtol=1e-12)
+            np.testing.assert_allclose(path["depth"], tape.depth[:, k], rtol=1e-12)
