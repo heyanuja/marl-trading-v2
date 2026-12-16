@@ -89,7 +89,8 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
     league = bundle["league"]
     source = folder.parent / "challenger"
     frozen = json.loads((source / "summary.json").read_text())
-    frozen["attribution"] = json.loads((source / "attribution.json").read_text())
+    for analysis in ("attribution", "sensitivity"):
+        frozen[analysis] = json.loads((source / f"{analysis}.json").read_text())
     assert league["report"] == frozen
     assert set(league["tapes"]) == set(frozen["scenarios"])
     for j, (scenario, paths) in enumerate(league["tapes"].items()):

@@ -41,6 +41,24 @@
           <a id="history-source" class="text-link" target="_blank" rel="noopener noreferrer" href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_5_ind_port.html" hidden>View the portfolio definitions ↗</a>
         </article>
       </div>
+      <article class="panel stress-study" id="stress-study">
+        <div>
+          <div class="eyebrow">Follow-up experiment</div>
+          <h2 id="stress-heading">What if shocks went both ways?</h2>
+          <p id="stress-explain"></p>
+          <label class="select-wrap" id="mix-variant"><select id="jump-variant" aria-label="Jump assumption">
+            <option value="crash">Downward jumps only</option>
+            <option value="symmetric">Equal crashes and rallies</option>
+            <option value="rally">Upward jumps only</option>
+            <option value="neutral">No price jump</option>
+            <option value="no_event_paths">Remove shock paths</option>
+          </select></label>
+        </div>
+        <div><div id="stress-summary" aria-live="polite"></div>
+          <div class="table-scroll" tabindex="0" aria-label="Ablation results" id="stress-table"></div>
+          <p class="note" id="stress-note"></p>
+        </div>
+      </article>
       <article class="panel results-table">
         <div class="panel-head"><h2>Risk and trading</h2><span class="sub">96 steps per episode</span></div>
         <div class="table-scroll" id="risk-table" tabindex="0" aria-label="Risk and trading results"></div>

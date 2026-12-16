@@ -100,6 +100,32 @@ function createResearch(ui, league, openPath) {
     $("study-replay").textContent = sample === "synthetic" ? "Replay a regime shift →" : "Replay this market →";
   }
 
+  const arms = {regime:"Regime PPO", fixed:"Filtered rule", adaptive_horizon:"Horizon rule", blind:"Timing hidden", growth:"Growth PPO"};
+  function stressTest() {
+    const studyArm = study.sensitivity[timing], mix = sample === "synthetic";
+    const variant = $("jump-variant").value;
+    const row = mix ? studyArm.mix[variant] : historical() ? studyArm.historical :
+      studyArm.individual[sample === "shock" ? "crash" : sample];
+    $("stress-study").hidden = !row;
+    if (!row) return;
+    $("mix-variant").hidden = !mix;
+    $("stress-heading").textContent = mix ? "What if shocks went both ways?" : "Does the forecast need a neural network?";
+    $("stress-explain").textContent = mix ?
+      "One fifth of the standard mix has a sudden crash. Change only the jump or remove those paths. This experiment leaves the main results above unchanged." :
+      "Rerun the same market with a different seventh trader. The fixed rule keeps the filter but removes the learned correction. The horizon rule only adjusts a rolling forecast for the wait.";
+    const gap = row.vs_fixed.mean, effect = gap < 0 ? "cost" : "added";
+    $("stress-summary").innerHTML = `The learned correction ${effect} <b class="${tone(gap)}">${fmt(Math.abs(gap)*100)} points</b> vs. the filtered rule.`;
+    $("stress-table").innerHTML = `<table><thead><tr><th>Strategy</th><th>Return</th><th>Regime PPO edge</th></tr></thead><tbody>` +
+      Object.entries(arms).filter(([k]) => row[k]).map(([k,name]) => {
+        const diff = row["vs_" + k];
+        return `<tr><td>${name}</td><td>${signed(row[k].mean)}</td>
+          <td class="${diff ? tone(diff.mean) : ""}">${diff ? pp(diff.mean) : "—"}</td></tr>`;
+      }).join("") + "</tbody></table>";
+    $("stress-note").textContent = "The filtered rule uses the same signal without learning. The horizon rule adjusts the original adaptive rule for order timing." +
+      (row.blind ? " Timing hidden gives the trained policy immediate-fill inputs while its orders still wait." : "");
+  }
+  $("jump-variant").onchange = stressTest;
+
   function risk(row) {
     $("risk-table").innerHTML = `<table><thead><tr><th>Strategy</th><th>Net return</th><th>10th percentile</th>
       <th>Drawdown</th><th>Average cash</th><th>Turnover</th><th>Cost</th><th>Matched</th></tr></thead><tbody>` +
@@ -118,7 +144,7 @@ function createResearch(ui, league, openPath) {
     $("sample").value = sample;
     for (const node of $("test-timing").children) node.setAttribute("aria-pressed", (node.dataset.lag === "1") === (timing === "delayed"));
     const row = results();
-    forest(row); takeaway(row); bridge(); controls(row); risk(row);
+    forest(row); takeaway(row); bridge(); controls(row); stressTest(); risk(row);
   }
   function change(key) {
     sample = key;
@@ -151,6 +177,15 @@ function createResearch(ui, league, openPath) {
       names.forEach((s,i) => add(s,"regime_minus_seat",row.vs_seat[i],row.vs_seat_ci[i]));
       for (const [reference,values] of Object.entries(group(study.attribution,key)[lag])) {
         study.attribution.parts.forEach((part,i) => add(references[reference],"attribution_"+part,values.mean[i],values.ci[i]));
+      }
+    }
+    for (const [lag,table] of Object.entries(study.sensitivity)) {
+      const variants = Object.entries(table.mix).map(([k,v]) => ["mix_" + k,v,k === "no_event_paths" ? study.paths * 4 : study.paths * 5]);
+      for (const [k,v] of Object.entries(table.individual)) variants.push(["arm_" + k,v,study.paths]);
+      if (table.historical) variants.push(["historical_controls",table.historical,study.provenance.blocks]);
+      for (const [k,arm,n] of variants) for (const [field,outcome] of Object.entries(arm)) {
+        rows.push([k,lag,arms[field.replace("vs_", "")],field.startsWith("vs_") ? "regime_minus_control" : "return",
+          outcome.mean,...outcome.ci,n,study.seeds.join(" ")]);
       }
     }
     return rows;

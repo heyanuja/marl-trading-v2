@@ -99,7 +99,8 @@ def release(output):
     baseline = json.loads((EXAMPLES / "study/benchmark.json").read_text())
     study = json.loads((EXAMPLES / "challenger/summary.json").read_text())
     runs = [Challenger.load(EXAMPLES / "challenger" / f"seed-{s}.pt") for s in study["seeds"]]
-    study["attribution"] = json.loads((EXAMPLES / "challenger/attribution.json").read_text())
+    for name in ("attribution", "sensitivity"):
+        study[name] = json.loads((EXAMPLES / "challenger" / f"{name}.json").read_text())
     build_demo([run.reference for run in runs], baseline, output, league=(runs, study))
 
 

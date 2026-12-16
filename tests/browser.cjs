@@ -158,6 +158,10 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
     await press('nav a[href="#research"]');
     await page.locator('#forest').waitFor();
     const base = await text('#finding');
+    assert.match(await text('#stress-summary'),/added/);
+    await select('#jump-variant','symmetric');
+    assert.match(await text('#stress-summary'),/cost/);
+    assert.equal(await text('#finding'),base);
     await press('#try-transfer');
     assert.match(await text('#finding'),/trails Buy & hold/);
     await press('[data-lag="0"]');

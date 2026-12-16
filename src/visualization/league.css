@@ -440,3 +440,25 @@
   #views button { font-size: 11px; padding: 0 4px; }
   #main-change.cross-share { font-size: 11px; }
 }
+
+.stress-study { display: grid; grid-template-columns: minmax(260px,.7fr) minmax(0,1.25fr); align-items: center; gap: 45px; padding: var(--pad); margin-top: var(--gap); }
+#stress-heading { font-size: 22px; letter-spacing: -.03em; margin: 12px 0 10px; line-height: 1.22; }
+#stress-explain { line-height: 1.6; max-width: 44ch; }
+#mix-variant { margin-top: 20px; background: var(--surface); min-width: 235px; }
+#stress-summary { margin-bottom: 14px; font-size: 15px; }
+#stress-summary b { font-weight: 550; }
+#stress-table { border-radius: 9px; background: #101317; }
+#stress-table :is(td,th) { padding: 8px 13px; }
+#stress-table td:first-child { font: 13px var(--sans); }
+#stress-table td:nth-child(2) { text-align: right; }
+#stress-note { margin-top: 10px; font-size: 12px; }
+@media (max-width: 900px) {
+  .stress-study { grid-template-columns: 1fr; gap: 20px; }
+  #stress-explain { max-width: unset; }
+}
+@media (max-width: 535px) {
+  #stress-table :is(td,th) { font-size: 11px; padding-inline: 6px; }
+  #stress-table td:first-child { font-size: 12px; }
+  #stress-table th:last-child { white-space: normal; }
+  #mix-variant { width: 100%; }
+}
