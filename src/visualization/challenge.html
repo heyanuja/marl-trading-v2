@@ -32,7 +32,7 @@
           <div class="panel-head"><h2>Your orders</h2><span class="sub" id="my-cash"></span></div>
           <p class="ticket-note">Sell (−) or buy (+) a share of your equity.</p>
           <div id="order-rows"></div>
-          <div class="ticket-total" id="ticket-total"></div>
+          <div class="ticket-total" id="ticket-total" role="status"></div>
           <button id="advance" class="button primary"></button>
           <div class="ticket-actions">
             <button id="clear-orders">Clear orders</button>
@@ -54,12 +54,12 @@
         <div id="game-ranks"></div>
       </article>
       <article class="panel review" id="review" hidden>
-        <div class="panel-head"><h2>What if you had held instead?</h2><label class="select-wrap order">
-          <select id="skip-turn" aria-label="Remove orders for one round"></select></label></div>
+        <div class="panel-head"><h2>Replay your decisions</h2><label class="select-wrap order">
+          <select id="skip-turn" aria-label="Change one condition and replay the challenge"></select></label></div>
         <div class="review-content">
-          <div><div id="review-result"></div><p id="review-explain"></p></div>
-          <div><div class="review-key"><span><i></i>Played</span><span><i></i>Skipped</span></div>
-            <svg id="review-chart" role="img" aria-label="Actual equity and equity with one round skipped"></svg></div>
+          <div><div id="review-result" role="status"></div><p id="review-explain"></p></div>
+          <div><div class="review-key"><span><i></i>Played</span><span id="review-key"><i></i>Delayed</span></div>
+            <svg id="review-chart" role="img" aria-label="Actual equity and alternative equity"></svg></div>
         </div>
       </article>
       <article class="panel game-log" id="game-log" hidden>

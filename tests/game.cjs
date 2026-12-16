@@ -41,6 +41,8 @@ for (let j=0; j<48; j++) {
   assert.deepEqual(g.frames,passive.frames);
   assert.equal(g.warmup.length,32);
   assert.throws(()=>g.skip(1), /after/);
+  assert.throws(()=>g.hold(), /after/);
+  assert.throws(()=>g.delayed(), /after/);
   assert.throws(()=>g.advance([2,0,0]), /order/);
   assert.equal(g.frames.length,1);
   validate(g.frames[0]);
@@ -60,6 +62,16 @@ for (let j=0; j<48; j++) {
   scenarioSet.add(g.mode);
   assert.equal(g.depth,null);
   assert.throws(()=>g.advance([0,0,0]), /ended/);
+  assert.deepEqual(g.hold(),passive.frames);
+  const delayed = g.delayed();
+  assert.deepEqual(delayed.map(f=>f.prices),g.frames.map(f=>f.prices));
+  assert.deepEqual(delayed.map(f=>f.capacity),g.frames.map(f=>f.capacity));
+  for (const f of delayed.slice(1)) {
+    const actions = f.accounts[game.guest].trades.map(t=>t.action);
+    assert.deepEqual(actions, f.t === 1 ? [0,0,0] : g.orders[f.t - 2]);
+    if (f.t === 1) assert.ok(f.accounts.every(a=>a.filled === 0));
+    validate(f);
+  }
   const alternative = g.skip(15), manual = start(code);
   g.orders.forEach((order,i) => manual.advance(i===14 ? [0,0,0] : order));
   assert.deepEqual(alternative, manual.frames);

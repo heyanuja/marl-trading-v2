@@ -126,6 +126,18 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
     await press('#game-accept');
     assert.equal(await text('#my-nav'),'$10,000.00');
     assert.equal(await page.locator('.standing').count(),8);
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(() => {
+        const chart = document.querySelector('#game-chart');
+        const labels = [...chart.querySelectorAll('text')];
+        return labels.length && labels.every(label => {
+          const box = label.getBBox();
+          return box.x >= 0 && box.x + box.width <= chart.clientWidth + 1;
+        });
+      });
+      assert.ok(await page.evaluate(()=>document.body.scrollWidth <= innerWidth + 1));
+    }
     const history = await text('#game-legend');
     assert.equal((await exportCSV()).length,1);
     await press('[data-order="15"][data-asset="1"]');
@@ -145,6 +157,12 @@ async function checkDemo(page, file = "demo.html", capture = async () => {}) {
     await page.locator('#review').waitFor();
     assert.match(await text('#market-reveal'),/0123ABCD/);
     assert.equal((await exportCSV()).length,1+24*8*3);
+    assert.equal(await page.inputValue('#skip-turn'),'delay');
+    assert.match(await text('#review-explain'),/expire/);
+    const delayedResult = await text('#review-result');
+    await select('#skip-turn','hold');
+    assert.match(await text('#review-explain'),/starting assets/);
+    assert.notEqual(await text('#review-result'),delayedResult);
     await select('#skip-turn',"1");
     const alt1 = await text('#review-result');
     await select('#skip-turn',"2");

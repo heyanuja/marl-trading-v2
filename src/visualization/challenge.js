@@ -46,7 +46,7 @@ function createChallenge(ui, models, challenger, config) {
     <p><b>Finish with the most equity.</b> You start with $2,500 in each asset and $2,500 in cash. The chart opens with 32 price moves that everyone has seen. The next move is hidden.</p>
     <p><b>Pick your orders.</b> A +5% buy asks for 5% of your total account value. A negative amount sells. Keep 0 to hold. The next round starts with all orders reset.</p>
     <p><b>All eight traders act together.</b> Matching buys and sells trade at the current price plus a 2 bp fee. Remaining demand competes for limited depth, with an extra spread and impact cost. Cash and holdings can limit your fills.</p>
-    <p><b>Compare results.</b> After 24 rounds, review the effect of skipping an order. A market code reproduces the same path for another attempt. No real assets or money are involved.</p>`, "Got it");
+    <p><b>Compare results.</b> After 24 rounds, see how a one-round delay would have changed your result. You can also skip an order or compare against holding. A market code reproduces the same path for another attempt. No real assets or money are involved.</p>`, "Got it");
   $("market-code").onclick = () => {
     modal("Play a market by code", `
       <p>Use this code to replay the exact same prices. Enter another eight-digit code to switch markets and restart the challenge.</p>
@@ -145,7 +145,8 @@ function createChallenge(ui, models, challenger, config) {
     const span = Math.max(prices ? 1 : 20, high - low);
     const raw = span / 4, power = Math.pow(10, Math.floor(Math.log10(raw)));
     const grid = power * [1,1.5,2,2.5,3,4,5,6,8,10].find(x => x >= raw/power);
-    const top = 15, bottom = height - 26, left = prices ? 44 : 60, right = width - 14;
+    const digits = grid % 1 === 0 ? 0 : Number.isInteger(grid * 10) ? 1 : 2;
+    const top = 15, bottom = height - 26, left = prices ? 54 : 63, right = width - 14;
     const min = low === high ? low - 2 * grid : Math.floor((low - .04*span)/grid) * grid;
     const max = low === high ? high + 2 * grid : Math.ceil((high + .04*span)/grid) * grid;
     const count = first + last().t;
@@ -156,7 +157,7 @@ function createChallenge(ui, models, challenger, config) {
     for (let i = 0; i <= Math.round((max-min)/grid); i++) {
       const v = min + grid * i;
       html += `<path d="M${left} ${y(v)}H${right}" stroke="#30373c" stroke-dasharray="3 5"/>
-        <text x="${left-8}" y="${y(v)+4}" text-anchor="end">${dollars(v,grid%1 ? 1 : 0)}</text>`;
+        <text x="${left-8}" y="${y(v)+4}" text-anchor="end">${dollars(v,digits)}</text>`;
     }
     if (prices) {
       html += `<rect x="${x(first)}" y="${top}" width="${right-x(first)}" height="${bottom-top}" fill="#c0f76b" opacity=".025"/>
@@ -264,20 +265,29 @@ function createChallenge(ui, models, challenger, config) {
     const turnsWithTrades = game.frames.filter(f => f.accounts[guest].trades.some(t => Math.abs(t.amount) > .005));
     $("review").hidden = $("to-review").hidden = !turnsWithTrades.length;
     if (!turnsWithTrades.length) return;
-    $("skip-turn").innerHTML = turnsWithTrades.map(f => `<option value="${f.t}">Round ${pad(f.t)}</option>`).join("");
-    $("skip-turn").value = turnsWithTrades.sort((a,b) => Math.abs(instantEffect(b))-Math.abs(instantEffect(a)))[0].t;
+    $("skip-turn").innerHTML = '<option value="delay">1-step delay</option><option value="hold">Hold all rounds</option>' +
+      turnsWithTrades.map(f => `<option value="${f.t}">Skip round ${pad(f.t)}</option>`).join("");
     review();
   }
 
   function review() {
-    const t = Number($("skip-turn").value);
-    alt = game.skip(t);
-    const skipped = alt.at(-1).accounts[guest].nav;
-    const change = skipped - current().nav;
-    const outcome = Math.abs(change) < .005 ? "the same amount" : dollars(Math.abs(change)) + (change > 0 ? " more" : " less");
-    $("review-result").innerHTML = `You would have finished with <strong class="${tone(change)}">${dollars(skipped)}</strong>That’s ${outcome} than your actual result.`;
-    if (Math.abs(change) < .005) $("review-result").innerHTML = "Your final equity would be unchanged.";
-    $("review-explain").textContent = "Skip all orders in round " + t + ". Keep your later order percentages and the prices fixed. All agents respond to the new fills.";
+    const choice = $("skip-turn").value;
+    const wait = choice === "delay", hold = choice === "hold";
+    alt = wait ? game.delayed() : hold ? game.hold() : game.skip(Number(choice));
+    const accounts = alt.at(-1).accounts;
+    const value = accounts[guest].nav, change = value - current().nav;
+    const rank = 1 + accounts.filter(a => a.nav > value + .005).length;
+    const outcome = Math.abs(change) < .005 ? "Unchanged equity" :
+      dollars(Math.abs(change)) + (change > 0 ? " more" : " less") + " than your actual result";
+    $("review-result").innerHTML = `Replay rank ${rank} of 8
+      <strong class="${tone(change)}">${dollars(value)}</strong>${outcome}`;
+    $("review-key").innerHTML = "<i></i>" + (wait ? "Delayed" : hold ? "Held" : "Skipped round " + choice);
+    $("review-explain").textContent = wait ?
+      "Everyone’s orders wait one round. Prices and your requested percentages stay fixed. The agents decide again, and orders from round 24 expire." :
+      hold ? "Keep your starting assets and cash throughout the same market. The seven agents respond to the change in order flow." :
+      "Skip all orders in round " + choice + ". Keep your later order percentages and the prices fixed. All agents respond to the new fills.";
+    $("review-chart").setAttribute("aria-label", "Your equity ended at " + dollars(current().nav) +
+      ". With " + $("skip-turn").selectedOptions[0].textContent.toLowerCase() + ", it would have ended at " + dollars(value) + ".");
     reviewChart();
   }
 
@@ -288,9 +298,13 @@ function createChallenge(ui, models, challenger, config) {
     const low = Math.min(...curves.flat()), high = Math.max(...curves.flat());
     const x = t => 7 + (w-14)*t/turns, y = v => h - 17 - (v-low)/Math.max(.1,high-low)*(h-31);
     const t = Number($("skip-turn").value);
-    svg.innerHTML = `<path d="M${x(t)} 5V${h-6}" stroke="#788294" stroke-dasharray="3 4"/>` +
-      curves.map((curve,i) => `<path d="${line(curve,x,y)}" stroke="${i ? "#b49aff" : "#c0f76b"}"
-        ${i ? 'stroke-dasharray="5 4"' : ''} stroke-width="2" stroke-linejoin="round" fill="none"/>`).join("");
+    svg.innerHTML = (t ? `<path d="M${x(t)} 5V${h-6}" stroke="#788294" stroke-dasharray="3 4"/>` : "") +
+      curves.map((curve,i) => {
+        const color = i ? "#b49aff" : "#c0f76b";
+        return `<path d="${line(curve,x,y)}" stroke="${color}" ${i ? 'stroke-dasharray="5 4"' : ''}
+          stroke-width="2" stroke-linejoin="round" fill="none"/>
+          <circle cx="${x(turns)}" cy="${y(curve.at(-1))}" r="3" fill="${color}"/>`;
+      }).join("");
   }
   $("skip-turn").onchange = review;
 

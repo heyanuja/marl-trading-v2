@@ -49,9 +49,9 @@ const GameMarket = (() => {
     };
   }
 
-  function start(code, models, cfg, challenger) {
+  function start(code, models, cfg, challenger, delay = 0) {
     const stream = marketStream(code);
-    const book = engine.session(stream.first, turns, models, cfg, {challenger, guest:true, warmup:stream.warmup});
+    const book = engine.session(stream.first, turns, models, cfg, {challenger, guest:true, warmup:stream.warmup, delay});
     const orders = [];
     let depth = stream.quote();
     function advance(order) {
@@ -60,19 +60,25 @@ const GameMarket = (() => {
       if (orders.length < turns) depth = stream.quote();
       return frame;
     }
+    // Rerun the whole market. Keep decisions in shares of wealth, since account
+    // values and available inventory may diverge as soon as an order changes.
+    function replay(lag, transform) {
+      if (!stream.result()) throw new Error("Review decisions after the market closes");
+      const alt = start(code, models, cfg, challenger, lag);
+      orders.forEach((order,i) => alt.advance(transform(order, i + 1)));
+      return alt.frames;
+    }
     return {
       code, warmup:stream.warmup, frames:book.history, orders, advance,
       get depth() { return orders.length === turns ? null : depth; },
       get mode() { return stream.result(); },
-      // Counterfactuals are available only at the close. Recompute the entire
-      // auction and all agents' subsequent actions with a single user order removed.
+      delayed() { return replay(1, order => order); },
+      hold() { return replay(delay, () => [0,0,0]); },
       skip(turn) {
         if (!stream.result() || !Number.isInteger(turn) || turn < 1 || turn > turns) {
           throw new Error("Review a completed turn after the market closes");
         }
-        const alt = start(code, models, cfg, challenger);
-        for (let j = 0; j < turns; j++) alt.advance(j + 1 === turn ? [0,0,0] : orders[j]);
-        return alt.frames;
+        return replay(delay, (order,t) => t === turn ? [0,0,0] : order);
       },
     };
   }
