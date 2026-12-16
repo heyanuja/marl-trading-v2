@@ -6,7 +6,7 @@ from dataclasses import asdict, replace
 
 import numpy as np
 
-from .environment.market import SCENARIOS, synthetic_tape
+from .environment.market import EVENTS, SCENARIOS, synthetic_tape
 from .environment.trading_env import MarketBatch
 from .experiment import SEATS, decide
 
@@ -19,8 +19,14 @@ def simulate(agents, tape, config):
     obs = market.observe()
     peak = market.wealth
     drawdown, turnover, costs, cash, wanted, traded = (np.zeros_like(peak) for _ in range(6))
+    before_event = np.zeros_like(peak)
     for _ in range(tape.steps):
+        previous = market.wealth
         obs, _, _, info = market.step(decide(agents, obs))
+        if tape.event_steps is not None:
+            mask = market.t == tape.event_steps
+            # The order has executed but the new mid has not yet been applied.
+            before_event[mask] = market.cash[mask] / (previous[mask] - info["cost"][mask])
         peak = np.maximum(peak, market.wealth)
         drawdown = np.maximum(drawdown, 1 - market.wealth / peak)
         costs += info["cost"]
@@ -34,6 +40,7 @@ def simulate(agents, tape, config):
         "turnover": turnover,
         "cost": costs / config.initial_wealth,
         "cash": cash / tape.steps,
+        **({"pre_event_cash": before_event} if tape.event_steps is not None else {}),
         "unfilled": np.divide(wanted - traded, wanted, out=np.zeros_like(wanted), where=wanted > 0),
     }
 
@@ -59,6 +66,46 @@ def summarize(results, seed):
         if field in results:
             output[field + "_ci"] = interval(results[field], resamples)
     return output
+
+
+def crash_sensitivity(gaps, seed):
+    """Post-hoc mixture analysis for Growth PPO minus the adaptive rule.
+
+    The resampling unit is a test path within a scenario. Model fits stay
+    fixed. The same paired bootstrap draws are used at every mixture weight.
+    """
+    rng = np.random.default_rng([4, seed])
+    draws = {}
+    for name, values in gaps.items():
+        paths = values.mean(axis=0)
+        index = rng.integers(len(paths), size=(1000, len(paths)))
+        draws[name] = paths[index].mean(axis=1)
+    normal = np.mean([sample for name, sample in draws.items() if name != "shock"], axis=0)
+    weights = np.arange(101)[:, None] / 100
+    samples = weights * draws["shock"] + (1 - weights) * normal
+    if gaps["shock"].shape[1] == 1:
+        return None
+    return np.quantile(samples, [0.025, 0.975], axis=1).T.tolist()
+
+
+def event_study(runs, paths, seed, original):
+    """Change only the innovation's jump term. Do not add arms to the main suite."""
+    cfg = runs[0].config
+    index = SCENARIOS.index("shock")
+    results = {}
+    for event in EVENTS:
+        if event == "crash":
+            returns = original["return"]
+        else:
+            tape = synthetic_tape([1, seed, index], cfg.steps, paths, cfg.assets, "shock", event=event)
+            arms = [simulate(run.agents, tape, cfg.market) for run in runs]
+            returns = np.stack([arm["return"] for arm in arms])
+            cash = np.stack([arm["pre_event_cash"] for arm in arms])
+            if not np.array_equal(cash, original["pre_event_cash"]):
+                raise RuntimeError("Exposure changed before the surprise")
+        stats = {"return": returns, "vs_rule": returns - returns[:, :, [RULE]]}
+        results[event] = summarize(stats, [3, seed, index])
+    return results
 
 
 def check_runs(runs, direct):
@@ -92,6 +139,7 @@ def benchmark(runs, paths, seed, *, direct=None, raw_path=None):
         "scenarios": {},
     }
     raw = []
+    gaps = {}
     for index, scenario in enumerate(SCENARIOS):
         tape = synthetic_tape([1, seed, index], cfg.steps, paths, cfg.assets, scenario)
         trials = []
@@ -108,9 +156,14 @@ def benchmark(runs, paths, seed, *, direct=None, raw_path=None):
                 data["prior_effect"] = returns - plain["return"]
             trials.append(data)
         arrays = {key: np.stack([trial[key] for trial in trials]) for key in trials[0]}
+        if scenario == "shock":
+            report["events"] = event_study(runs, paths, seed, arrays)
+            report["pre_event_cash"] = arrays.pop("pre_event_cash").mean(axis=(0, 1)).tolist()
         report["scenarios"][scenario] = summarize(arrays, [3, seed, index])
+        gaps[scenario] = arrays["vs_rule"][:, :, 0]
         if raw_path is not None:
             raw.append((scenario, arrays))
+    report["crash_mix_ci"] = crash_sensitivity(gaps, seed)
     if raw_path is not None:
         with gzip.open(raw_path, "wt", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)

@@ -105,3 +105,18 @@ def test_bad_orders_are_rejected_before_mutation(actions):
     with pytest.raises(ValueError):
         market.step(actions)
     assert market.t == 0 and market.wealth.item() == 10_000
+
+
+def test_matched_events_only_diverge_after_same_orders():
+    variants = [synthetic_tape(38, 48, 3, 3, "shock", event=mode) for mode in ("crash", "neutral", "rally")]
+    crash, neutral, rally = variants
+    for alternative in variants[1:]:
+        np.testing.assert_array_equal(alternative.depth, crash.depth)
+        np.testing.assert_array_equal(alternative.event_steps, crash.event_steps)
+    for path, step in enumerate(crash.event_steps):
+        np.testing.assert_array_equal(crash.prices[:step, path], rally.prices[:step, path])
+        assert np.all(crash.prices[step, path] < neutral.prices[step, path])
+        assert np.all(rally.prices[step, path] > neutral.prices[step, path])
+    np.testing.assert_allclose(np.sqrt(crash.prices * rally.prices), neutral.prices, atol=1e-11)
+    with pytest.raises(ValueError):
+        synthetic_tape(3, scenario="trend", event="rally")

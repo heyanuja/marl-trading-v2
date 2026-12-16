@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 SCENARIOS = ("rotation", "trend", "reversal", "shock", "noise")
+EVENTS = ("crash", "neutral", "rally")
 
 
 @dataclass(frozen=True)
@@ -13,6 +14,7 @@ class Tape:
 
     prices: np.ndarray
     depth: np.ndarray
+    event_steps: np.ndarray | None = None  # one-indexed closing marks, evaluation only
 
     def __post_init__(self):
         if self.prices.ndim != 3 or min(self.prices.shape) < 1 or len(self.prices) < 2:
@@ -28,12 +30,14 @@ class Tape:
         return len(self.prices) - 1
 
 
-def synthetic_tape(seed, steps=96, markets=1, assets=3, scenario="rotation"):
+def synthetic_tape(seed, steps=96, markets=1, assets=3, scenario="rotation", *, event="crash"):
     """Simulate correlated, heteroskedastic log returns in parallel.
 
     Each market has its own random stream. Increasing the batch size preserves
     the original paths. 'train' samples a mixture, without exposing the label.
     """
+    if event not in EVENTS or (event != "crash" and scenario != "shock"):
+        raise ValueError("Alternative jumps require the shock scenario")
     if scenario not in (*SCENARIOS, "train"):
         raise ValueError(f"Unknown scenario: {scenario}")
     if min(steps, markets, assets) < 1:
@@ -45,6 +49,7 @@ def synthetic_tape(seed, steps=96, markets=1, assets=3, scenario="rotation"):
     jumps = np.zeros_like(persistence)
     noise = np.zeros((markets, 1), dtype=bool)
     time = np.arange(steps)
+    event_steps = np.zeros(markets, dtype=int)
     for i, stream in enumerate(np.random.SeedSequence(seed).spawn(markets)):
         rng = np.random.default_rng(stream)
         mode = rng.choice(SCENARIOS, p=[0.45, 0.2, 0.15, 0.15, 0.05]) if scenario == "train" else scenario
@@ -66,7 +71,10 @@ def synthetic_tape(seed, steps=96, markets=1, assets=3, scenario="rotation"):
             persistence[:, i, 0] = positive * 0.6
             onset = int(rng.uniform(0.3, 0.7) * steps)
             age = time - onset
-            jumps[onset, i, 0] = -rng.uniform(0.055, 0.105)
+            event_steps[i] = onset + 1
+            # Draw the jump in every arm to keep all other innovations paired.
+            magnitude = rng.uniform(0.055, 0.105)
+            jumps[onset, i, 0] = {"crash": -magnitude, "neutral": 0, "rally": magnitude}[event]
             # The liquidity drought follows the surprise, never precedes it.
             liquidity[(age > 0) & (age <= 12), i] *= 0.22
             innovations[(age > 0) & (age <= 12), i] *= 1.8
@@ -86,4 +94,4 @@ def synthetic_tape(seed, steps=96, markets=1, assets=3, scenario="rotation"):
         variance = np.where(
             noise, 0.01**2, np.clip(0.08 * 0.01**2 + 0.82 * variance + 0.1 * shock**2, 0.005**2, 0.03**2)
         )
-    return Tape(prices, liquidity)
+    return Tape(prices, liquidity, event_steps if scenario == "shock" else None)

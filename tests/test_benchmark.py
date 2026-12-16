@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from src.benchmark import HOLD, RULE, benchmark, check_runs, interval, simulate
+from src.benchmark import HOLD, RULE, benchmark, check_runs, crash_sensitivity, interval, simulate
 from src.environment.market import SCENARIOS, synthetic_tape
 from src.environment.trading_env import STANDARD
 from src.experiment import SEATS, Experiment, Training
@@ -24,6 +24,14 @@ def test_hold_control_has_known_return_no_costs_and_no_competition_effect():
     assert not np.array_equal(outcomes["return"][:, 0], separate["return"][:, 0])
     for name in ("cost", "turnover", "unfilled"):
         assert not outcomes[name][:, HOLD].any()
+
+
+def test_crash_mix_preserves_fixed_scenario_weights():
+    gaps = {s: np.full((2, 20), 0.04 if s == "shock" else -0.01) for s in SCENARIOS}
+    ci = crash_sensitivity(gaps, 123)
+    np.testing.assert_allclose(ci[0], [-0.01, -0.01])
+    np.testing.assert_allclose(ci[20], [0, 0], atol=1e-15)
+    np.testing.assert_allclose(ci[100], [0.04, 0.04])
 
 
 def test_control_check_rejects_unmatched_or_duplicate_seeds():
@@ -55,6 +63,8 @@ def test_reports_roundtrip_and_pairing(tmp_path):
     with gzip.open(raw, "rt") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == len(SEATS) * len(SCENARIOS) * 2 * 4
+    assert report["events"]["crash"]["return"] == report["scenarios"]["shock"]["return"]
+    assert all(0 <= w <= 1 for w in report["pre_event_cash"])
     s = report["scenarios"]["rotation"]
     assert s["vs_rule"][RULE] == s["vs_hold"][HOLD] == s["prior_effect"][HOLD] == 0
     for i, name in enumerate(SEATS):
