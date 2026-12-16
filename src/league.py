@@ -64,6 +64,11 @@ class Match:
 
     def advance(self, opponents, command, guest_order=None):
         cfg = self.book.config
+        filtered = order_filter(command, self.filter.probabilities[:, [1]], cfg.fee_bps + cfg.half_spread_bps)
+        return self.submit(opponents, filtered, guest_order)
+
+    def submit(self, opponents, eligible, guest_order=None):
+        """Pass policy orders, including any policy-specific gate, to the common market."""
         submitted = np.empty_like(self.pending)
         if self.guest != (guest_order is not None):
             raise ValueError("Submit a guest order exactly when a guest seat is open")
@@ -77,9 +82,7 @@ class Match:
                 raise ValueError("Invalid guest order")
             submitted[:, -1] = order
         submitted[:, :REGIME] = decide(opponents, self.obs[:, :REGIME])
-        submitted[:, REGIME] = order_filter(
-            command, self.filter.probabilities[:, [1]], cfg.fee_bps + cfg.half_spread_bps
-        )
+        submitted[:, REGIME] = eligible
         executed = self.pending if self.delay else submitted
         self.obs, reward, _, info = self.book.step(executed)
         if self.delay:
