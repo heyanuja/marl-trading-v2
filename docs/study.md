@@ -2,7 +2,9 @@
 
 A simulation study of growth, downside risk and competition for liquidity
 
-[Replay the market](../demo.html) · [Results with confidence intervals](../examples/study/benchmark.json) · [Executable analysis](../notebooks/analysis.ipynb)
+[Explore the six-trader results](../demo.html#benchmarks) · [Results with confidence intervals](../examples/study/benchmark.json) · [Executable analysis](../notebooks/analysis.ipynb)
+
+In the v2.1 demo, select **Settings → Population → Original six** for these replay paths. The [seven-trader study](transfer.md) uses a new path set and a different auction.
 
 ## Finding
 

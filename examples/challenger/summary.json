@@ -42,7 +42,8 @@
       "entropy": 0.002,
       "target_kl": 0.02,
       "grad_norm": 0.5
-    }
+    },
+    "signal": "regime"
   },
   "market": {
     "initial_wealth": 10000.0,

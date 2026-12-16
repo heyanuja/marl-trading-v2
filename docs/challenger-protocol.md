@@ -1,6 +1,6 @@
 # Challenger evaluation protocol
 
-This is a development plan recorded before inspecting the new evaluation results. It is an internal protocol, with no external registration. The prior six-trader study stays available at [its original commit](study.md).
+This is a development plan recorded before inspecting the new evaluation results. It is an internal protocol, with no external registration. The prior six-trader study stays available at [the six-trader report](study.md).
 
 ## Question
 
