@@ -1,77 +1,108 @@
-# MARL Trading v2
+# MARL Trading · v2.1
 
-**What does reinforcement learning add to a trading rule when six traders compete for liquidity?**
+**Can a trading agent still use a price signal when its order has to wait?**
 
-Two PPO agents and four fixed strategies trade three synthetic assets. Each decision changes the prices traders pay and the quantity they can fill. The underlying price path stays fixed, so the same surprise can be replayed as a crash, a rally, or no jump at all.
+Seven traders compete for liquidity in a simulated market. Play against them, follow an order from proposal to fill, or examine how the same policy behaves on historical industry returns.
 
-**[Open the interactive demo](demo.html)** · [Read the study](docs/study.md) · [Inspect the results](examples/study/benchmark.json) · [Run the notebook](notebooks/analysis.ipynb)
+**[Open the offline demo](demo.html)** · [Watch the 39-second tour](docs/walkthrough.mp4) · [Research brief](output/pdf/when-orders-wait.pdf) · [Study and limitations](docs/transfer.md) · [Executed notebook](notebooks/transfer.ipynb)
 
-[![An interactive market replay with portfolio paths, six ranked traders, trade history and asset allocation](docs/market-replay.png)](demo.html)
+[![Trading challenge at round twelve, with the price history, order choices, fills and eight ranked accounts.](docs/trading-challenge.png)](demo.html#challenge)
 
 ## Try it in a minute
 
-Open **`demo.html`** in any modern browser. On GitHub, download the raw HTML file first. It contains all five pairs of trained actors, the replay inputs and the benchmark summary. Everything runs offline.
+Download the **raw** [demo.html](demo.html) file and open it in a browser. The trained policies, market simulator, aggregate results and downloadable research brief are bundled inside. No server, accounts or network connection required.
 
-1. Choose **Flash crash**. Switch among **Crash**, **No jump** and **Rally**. Only the jump term changes. Watch the relative ranking of Growth PPO and the adaptive rule.
-2. Select a trader, drag the timeline, then click a fill in **Trade log**. See how the model changed the rule’s order, how much cleared, and where the costs went.
-3. In **Settings**, reduce depth or give every strategy its own book. The dotted line keeps the original outcome in view.
-4. Under **Benchmarks**, move **Crash share** from 20% to 0%. The apparent advantage almost vanishes.
+1. **Challenge** · Enter market code `ACDC1000` to try the market pictured above. Sell 5% in A, buy 10% in B and advance. Choose **Hold to the end** for a quick finish. Under **Replay your decisions**, see how much a one-round wait would have changed your balance and rank.
+2. **Replay** · Pick **Mean reversion** and switch to **1-step delay**. Click a trader or a fill. Try **Order flow** to see which orders crossed directly, then turn off matching in **Settings** and rerun the same prices.
+3. **Research** · Compare simulated and historical returns. Change **Downward jumps only** to **Equal crashes and rallies** in the follow-up experiment. The learned adjustment changes from helping to hurting.
 
-## What happened
+The challenge uses 24 rounds, 32 prior price moves and a separate random generator. Its market code fixes prices and liquidity. Your actions change everyone's fills. The research uses 96-step episodes and separate evaluation paths.
 
-Five training seeds, 1,024 fresh paths per scenario and 96 steps per episode. Each cell is the mean change in account value after costs. The final row weights the five scenarios equally.
+## What the research found
 
-| Scenario | Growth PPO | Defensive PPO | Adaptive rule | Buy & hold |
+Regime PPO estimates whether recent moves will persist or reverse, adjusts its forecast to the execution delay, then learns a correction with proximal policy optimization. The older Growth PPO trained with immediate execution. Both face the same auction in this comparison.
+
+| Market | Regime PPO | Growth PPO | Buy & hold | Regime minus Growth, 95% interval |
 | --- | ---: | ---: | ---: | ---: |
-| Regime shifts | +3.91% | +2.51% | +4.04% | +0.41% |
-| Trending | +10.41% | +7.57% | +9.52% | +0.38% |
-| Mean reversion | +3.16% | +1.63% | +3.71% | +0.05% |
-| Flash crash | +0.39% | +0.98% | −2.99% | −7.46% |
-| Pure noise | −0.67% | −0.37% | −0.51% | +0.03% |
-| **Equal mix** | **+3.44%** | **+2.46%** | **+2.76%** | **−1.32%** |
+| Synthetic, immediate | +3.46% | +3.32% | −1.21% | +0.14 pp [+0.09, +0.19] |
+| Synthetic, delayed | +1.36% | −0.60% | −1.21% | **+1.96 pp [+1.86, +2.05]** |
+| Historical, immediate | +0.50% | +1.25% | +3.86% | −0.75 pp [−1.06, −0.45] |
+| Historical, delayed | +0.40% | +0.42% | +3.86% | **−0.02 pp [−0.39, +0.37]** |
 
-Growth PPO’s lead over the adaptive rule was **0.68 percentage points** in the equal mix and **0.01 points** without crash paths. Just before the surprise, Growth PPO held 69.5% cash on average, compared with 36.3% for the rule. Replacing the crash with an equally sized upward log-price jump put Growth PPO **4.18 points behind**. The experiment supports an exposure-based explanation.
+Each return is the mean change in account value after costs over one episode. The five trained populations share 5,120 held-out simulated paths and 173 disjoint historical windows. Intervals resample paths or blocks of windows, conditional on those five fits. All fills are simulated. These are unannualized experiments with no live trading.
 
-These are simulated episode returns. The generator deliberately includes predictable price dynamics. The results provide no evidence of profitability on real assets.
+**Can a simpler policy catch up?** We trained [15 matched rivals](docs/retraining-protocol.md) and tested a second set of 5,120 synthetic paths with both crash and rally shocks. With delayed execution, explicit timing information helped by 1.45 points over a rival trained without it. A fixed filtered rule beat Regime PPO by 0.61 points but had a 7.14% average maximum drawdown versus 2.63% for Regime PPO.
 
-## Run locally
+**Where did the lead go?** The largest synthetic gain came in reversals. The fixed forecast alone also did well there. On [historical industry returns](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_5_ind_port.html), the delayed challenger held 83.8% cash on average. It had smaller drawdowns than buy-and-hold but missed much of the market’s rise. The [study](docs/transfer.md) breaks the return gap into exposure, timing, asset selection and trading costs.
 
-The demo needs no Python environment. For training and evaluation, the reference run used Python 3.11 on CPU.
+[![Order flow through the matching auction. Opposing orders trade at mid and the unmatched amount goes to the outside market.](docs/order-flow.png)](demo.html#replay)
+
+## Reproduce the results
+
+Python 3.11, CPU, from the project root. The included weights let you evaluate before training anything.
 
 ```sh
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python train.py
+python challenger.py --paths 8
 ```
 
-This trains both policies and writes a new directory under `runs/` containing checkpoints, `benchmark.json`, path-level `trials.csv.gz` and a standalone `demo.html`. An existing output directory is never overwritten.
+The quick check above runs all five seeds on eight paths per scenario. Use a fresh output directory for every run. Without `--out`, the training scripts create a timestamped directory under `runs/`.
 
 | Goal | Command |
 | --- | --- |
-| Quick end-to-end check | `python train.py --updates 2 --paths 8` |
-| Reproduce the study from the included checkpoints | `python train.py --from-run examples/study --updates 0 --paths 1024 --test-seed 14057` |
-| Train the full study from scratch | `python train.py --seeds 7 19 43 71 101 --updates 400 --control --paths 1024 --test-seed 14057` |
-| Continue the supplied models and controls | `python train.py --from-run examples/study --updates 20` |
-| Save models without evaluation | `python train.py --train-only --updates 400` |
+| Evaluate the seven traders on all synthetic paths | `python challenger.py --trials --out runs/synthetic` |
+| Evaluate the 15 fitted controls | `python -m src.retraining --from-run examples/retrained --out runs/controls` |
+| Refit the three control policies on all five seeds | `python -m src.retraining --jobs 2 --out runs/controls-refit` |
+| Reproduce the development sweep | `python -m src.selection runs/selection.csv` |
+| Rebuild the full demo from the frozen release | `python -m src.visualization.visualize runs/demo-copy.html` |
 
-Use `--out PATH` for a named run. `--updates` always counts additional updates. `--from-run` restores the actors, critics, optimizer states, update history and random state. `--control` trains a second population from the same seeds without adding the rule to the action mean.
+### Historical evaluation
 
-## Project map
+The [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) supplies daily value-weighted returns for five industry portfolios. Get the source directly from the publisher. The repository distributes aggregate historical results and charts only. The optional trial CSV contains synthetic paths only.
 
-- [Market generator](src/environment/market.py) and [auction](src/environment/trading_env.py) handle correlated paths, shared depth, long-only inventory, costs and portfolio accounting.
-- [Agents](src/agents) and [training loop](src/experiment.py) implement separate PPO policies with centralized critics. The deployed actors use only local and public features.
-- [Evaluation](src/benchmark.py) pairs paths, isolates liquidity competition, changes the sign of the jump and estimates uncertainty.
-- [Browser source](src/visualization) includes a small inference engine and the HTML builder. Every training run produces a fresh demo.
-- [Study notes](docs/study.md) cover the market equations, controls, metrics, limitations and v1 audit. [Original v1 figures](results) remain available for historical comparison.
+```sh
+mkdir -p runs
+curl --fail --location https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/5_Industry_Portfolios_daily_CSV.zip -o runs/industries.zip
+python challenger.py --history runs/industries.zip --trials --out runs/reproduced
+python -m src.attribution --study runs/reproduced --history runs/industries.zip --out runs/reproduced/attribution.json
+python -m src.sensitivity --study runs/reproduced --history runs/industries.zip --out runs/reproduced/sensitivity.json
+```
 
-## Verify the implementation
+The reference archive used the October 2026 CRSP vintage. The publisher may revise prior returns. Compare the CSV fingerprint in `runs/reproduced/summary.json` with the one below before comparing results. A changed source is a new replication. Use that run’s own summary for its follow-ups.
+
+| File | SHA-256 |
+| --- | --- |
+| Source ZIP | `5c06d24b3212e57f38428a2abf2869fcf61f674026b76faeba5f3c8ac8c3afa9` |
+| CSV within ZIP | `69beb246520147263aaff21e896860ad9e16ac0df933d4e61290cfbed9bd13bb` |
+
+### Train from scratch or resume
+
+```sh
+python challenger.py --seeds 7 19 43 71 101 --updates 240 --paths 1024 --test-seed 84621 --history runs/industries.zip --trials --out runs/refit
+python challenger.py --from-run runs/refit --updates 20 --train-only --out runs/continued
+```
+
+Omit `--history runs/industries.zip` for a fully synthetic run. The challenger trains against the supplied, seed-matched [six-trader population](examples/study). Each checkpoint includes the optimizer and random state. `--updates` counts additional updates. Machine and library differences can affect floating-point results.
+
+The [earlier study](docs/study.md) and its [notebook](notebooks/analysis.ipynb) remain available. Open **Research → Original six-trader study** or select **Settings → Population → Original six** in Replay. `python train.py --updates 2 --paths 8` builds a quick six-trader demo. The original v1 figures are in [results](results).
+
+## Verify and explore
 
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
-ruff check src tests train.py
-ruff format --check src tests train.py
+ruff check src tests train.py challenger.py
+ruff format --check src tests train.py challenger.py
+node tests/game.cjs demo.html
 ```
 
-Node enables the numerical browser parity tests. With Playwright and Chrome available, `node tests/browser.cjs` also checks the offline UI, playback, scenario changes, mobile widths and CSV downloads. Optional notebook dependencies are in `requirements-notebook.txt`.
+Node enables Python-to-browser parity tests and the standalone auction checks. If Playwright and Chrome are available, `node tests/browser.cjs demo.html` exercises playback, the challenge, counterfactuals, mobile layouts, research controls and CSV exports. For Jupyter, use [requirements-notebook.txt](requirements-notebook.txt). With [ReportLab](requirements-report.txt) available, `python -m src.visualization.report runs/paper-copy.pdf` renders the brief from the frozen study files.
+
+| Area | Implementation or evidence |
+| --- | --- |
+| Simulator | [Price and depth paths](src/environment/market.py) · [Auction](src/environment/crossing.py) · [Portfolio accounting](src/environment/trading_env.py) |
+| Learning | [Forecast](src/agents/regime.py) · [Actor and critic](src/agents/models.py) · [Training](src/league.py) |
+| Evaluation | [Plan](docs/challenger-protocol.md) · [Model selection](docs/model-selection.md) · [Results](examples/challenger/summary.json) · [Retraining controls](docs/retraining-protocol.md) |
+| Browser | [Offline builder](src/visualization/visualize.py) · [Policy inference](src/visualization/engine.js) · [Challenge](src/visualization/match.js) · [Research view](src/visualization/research.js) |
