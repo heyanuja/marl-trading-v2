@@ -128,6 +128,20 @@ class MarketBatch:
         rate = (cfg.fee_bps + cfg.half_spread_bps + cfg.impact_bps * usage) / BPS
         return fills, usage, fills * rate
 
+    def _clear(self, orders, offers, depth):
+        cfg = self.config
+        sold, self.sell_usage, sell_cost = self._fill_side(offers, depth)
+        cash = self.cash + (sold - sell_cost).sum(axis=-1)
+
+        # Reserve the worst possible ask cost before the simultaneous auction.
+        # Unused reserves stay in cash. No order can spend another seat's cash.
+        bids = np.maximum(orders, 0)
+        reserve = 1 + (cfg.fee_bps + cfg.half_spread_bps + cfg.impact_bps) / BPS
+        bids *= _fraction_available(cash, bids.sum(axis=-1) * reserve)[..., None]
+        bought, self.buy_usage, buy_cost = self._fill_side(bids, depth)
+        self.cash = np.maximum(cash - (bought + buy_cost).sum(axis=-1), 0)
+        return bids, bought, sold, buy_cost + sell_cost, np.zeros_like(bids)
+
     def step(self, actions):
         """Settle every seat at once, then mark at the next exogenous mid."""
         if self.t >= self.tape.steps:
@@ -142,16 +156,7 @@ class MarketBatch:
         orders = actions * budget
         holdings = self.units * old_mid
         offers = np.minimum(np.maximum(-orders, 0), holdings)
-        sold, self.sell_usage, sell_cost = self._fill_side(offers, depth)
-        cash = self.cash + (sold - sell_cost).sum(axis=-1)
-
-        # Reserve the worst possible ask cost before the simultaneous auction.
-        # Unused reserves stay in cash. No order can spend another seat's cash.
-        bids = np.maximum(orders, 0)
-        reserve = 1 + (cfg.fee_bps + cfg.half_spread_bps + cfg.impact_bps) / BPS
-        bids *= _fraction_available(cash, bids.sum(axis=-1) * reserve)[..., None]
-        bought, self.buy_usage, buy_cost = self._fill_side(bids, depth)
-        self.cash = np.maximum(cash - (bought + buy_cost).sum(axis=-1), 0)
+        bids, bought, sold, costs, crossed = self._clear(orders, offers, depth)
         self.units = np.maximum(holdings - sold + bought, 0) / old_mid
         self.last_fill = (bought - sold) / budget
 
@@ -166,7 +171,7 @@ class MarketBatch:
         self.wealth = self.cash + (self.units * self.mid).sum(axis=-1)
 
         reward = 100 * np.log(self.wealth / old_nav)
-        cost = (buy_cost + sell_cost).sum(axis=-1)
+        cost = costs.sum(axis=-1)
         traded = (bought + sold).sum(axis=-1)
         info = {
             "wealth": self.wealth,
@@ -175,7 +180,8 @@ class MarketBatch:
             "requested": bids - offers,
             "cost": cost,
             "fees": traded * (cfg.fee_bps / BPS),
-            "spread": traded * (cfg.half_spread_bps / BPS),
+            "crossed": crossed,
+            "spread": (traded - np.abs(crossed).sum(axis=-1)) * (cfg.half_spread_bps / BPS),
             "turnover": traded / old_nav,
         }
         return self.observe(), reward, self.t == self.tape.steps, info
