@@ -47,6 +47,7 @@ class Feature(IntEnum):
     FIXED_COST = 11
     IMPACT = 12
     TIME_LEFT = 13
+    FORECAST = 14
 
 
 def _fraction_available(available, requested):
@@ -80,6 +81,7 @@ class MarketBatch:
         zero = np.zeros_like(self.mid)
         self.last_move = self.fast = self.slow = self.covariance = zero
         self.variance = np.ones_like(zero)
+        self.lag_energy = np.ones_like(zero)
 
     @property
     def mid(self):
@@ -95,6 +97,8 @@ class MarketBatch:
     def observe(self):
         cfg = self.config
         obs = np.empty((*self.shape, len(Feature)), dtype=np.float32)
+        # A pooled, exponentially weighted AR(1) estimate, using only past moves.
+        beta = self.covariance.mean(-1, keepdims=True) / (self.lag_energy.mean(-1, keepdims=True) + 0.10)
         fields = (
             self.units * self.mid / self.wealth[..., None],
             (self.cash / self.wealth)[..., None],
@@ -110,6 +114,7 @@ class MarketBatch:
             (cfg.fee_bps + cfg.half_spread_bps) / 10,
             cfg.impact_bps / 20,
             1 - self.t / self.tape.steps,
+            np.clip(beta, -1, 1) * self.last_move,
         )
         for i, x in enumerate(fields):
             obs[..., i] = x
@@ -152,6 +157,7 @@ class MarketBatch:
 
         self.t += 1
         move = 100 * np.log(self.mid / old_mid)
+        self.lag_energy = 0.90 * self.lag_energy + 0.10 * self.last_move**2
         self.covariance = 0.90 * self.covariance + 0.10 * move * self.last_move
         self.variance = 0.90 * self.variance + 0.10 * move**2
         self.fast = 0.55 * self.fast + 0.45 * move
