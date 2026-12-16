@@ -16,6 +16,7 @@ from .experiment import SEATS, Experiment, decide
 
 PLAYERS = (*SEATS, "Regime PPO")
 REGIME = len(PLAYERS) - 1
+SIGNALS = ("regime", "blind", "rolling")
 REFERENCE = Path(__file__).resolve().parents[1] / "examples" / "study"
 
 
@@ -29,18 +30,36 @@ class LeagueConfig:
     risk: float = 0.18
     credit: float = 0.9
     ppo: PPOConfig = PPOConfig(prior_scale=6.0, entropy=0.002)
+    signal: str = "regime"
 
     def __post_init__(self):
+        if self.signal not in SIGNALS:
+            raise ValueError("Unknown signal")
         if min(self.markets, self.steps, self.assets) < 1 or self.seed < 0:
             raise ValueError("Invalid training dimensions or seed")
         if not 0 <= self.lag_probability <= 1 or not 0 <= self.risk < np.inf or not 0 <= self.credit <= 1:
             raise ValueError("Invalid latency probability, downside or baseline weight")
 
 
+def rolling_forecast(local, delay):
+    """Apply the adaptive rule's public AR coefficient a second time under latency."""
+    forecast = local[..., Feature.FORECAST]
+    if delay:
+        move = local[..., Feature.RETURN]
+        coef = np.divide(forecast, move, out=np.zeros_like(move), where=move != 0)
+        forecast = np.clip(coef, -1, 1) * forecast
+    return forecast
+
+
 class Match:
     """All seats face the same book, latency and price path."""
 
-    def __init__(self, tape, config=STANDARD, *, delay=0, crossing=True, guest=False, warmup=None):
+    def __init__(
+        self, tape, config=STANDARD, *, delay=0, crossing=True, guest=False, warmup=None, signal="regime"
+    ):
+        if signal not in SIGNALS:
+            raise ValueError("Unknown signal")
+        self.signal = signal
         if delay not in (0, 1):
             raise ValueError("Only immediate and one-step settlement are supported")
         book = CrossingMarket if crossing else MarketBatch
@@ -60,11 +79,19 @@ class Match:
         self.obs = self.book.observe()
 
     def inputs(self):
-        return self.filter.features(self.obs[:, REGIME], self.pending[:, REGIME], self.delay)
+        local, pending = self.obs[:, REGIME], self.pending[:, REGIME]
+        if self.signal == "blind":
+            return self.filter.features(local, np.zeros_like(pending), 0)
+        fields = self.filter.features(local, pending, self.delay)
+        if self.signal == "rolling":
+            fields[..., -6:-3] = (0.25, 0.5, 0.25)
+            fields[..., -1] = rolling_forecast(local, self.delay)
+        return fields
 
     def advance(self, opponents, command, guest_order=None):
         cfg = self.book.config
-        filtered = order_filter(command, self.filter.probabilities[:, [1]], cfg.fee_bps + cfg.half_spread_bps)
+        weak = 0.5 if self.signal == "rolling" else self.filter.probabilities[:, [1]]
+        filtered = order_filter(command, weak, cfg.fee_bps + cfg.half_spread_bps)
         return self.submit(opponents, filtered, guest_order)
 
     def submit(self, opponents, eligible, guest_order=None):
@@ -129,7 +156,7 @@ class Challenger:
         mirror = rng.random(cfg.markets) < 0.5
         tape.prices[:, mirror] = 100**2 / tape.prices[:, mirror]
         book = replace(STANDARD, depth=rng.uniform(0.12, 0.5), fee_bps=rng.uniform(0, 6))
-        return Match(tape, book, delay=int(rng.random() < cfg.lag_probability))
+        return Match(tape, book, delay=int(rng.random() < cfg.lag_probability), signal=cfg.signal)
 
     def train_step(self):
         torch.set_rng_state(self.rng)

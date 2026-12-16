@@ -19,7 +19,7 @@ DRAWS = 2_000
 
 def simulate(run, tape, delay, *, crossing=True, fixed_rule=False, config=STANDARD, record=None):
     """Evaluate one population on all paths. Figures use realized amounts after costs."""
-    match = Match(tape, config, delay=delay, crossing=crossing)
+    match = Match(tape, config, delay=delay, crossing=crossing, signal=run.config.signal)
     book = match.book
     peak = book.wealth
     drawdown, turnover, cost, cash, traded, matched, idle = (np.zeros_like(peak) for _ in range(7))

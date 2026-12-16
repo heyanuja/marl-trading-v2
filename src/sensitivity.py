@@ -9,9 +9,8 @@ import torch
 
 from .attribution import EXAMPLE
 from .environment.market import EVENTS, SCENARIOS, synthetic_tape
-from .environment.trading_env import Feature
 from .history import read_industries
-from .league import REGIME, Challenger, Match
+from .league import REGIME, Challenger, Match, rolling_forecast
 from .league_benchmark import TIMINGS, bootstrap_indices, resample
 
 COLUMNS = ("regime", "growth", "fixed", "adaptive_horizon", "blind")
@@ -19,18 +18,14 @@ MIXES = ("crash", "no_event_paths", "neutral", "rally", "symmetric")
 
 
 def adjusted_rule(local, delay):
-    """Apply the adaptive rule's public AR coefficient a second time under latency."""
-    forecast = local[..., Feature.FORECAST]
-    if delay:
-        move = local[..., Feature.RETURN]
-        coef = np.divide(forecast, move, out=np.zeros_like(move), where=move != 0)
-        forecast = np.clip(coef, -1, 1) * forecast
-    return np.tanh(2 * forecast)
+    return np.tanh(2 * rolling_forecast(local, delay))
 
 
 def play(run, tape, delay, arm):
     """The intervention affects only seat seven, before the latency queue."""
-    match = Match(tape, delay=delay)
+    if run.config.signal != "regime":
+        raise ValueError("This sensitivity study requires a regime policy")
+    match = Match(tape, delay=delay, signal="blind" if arm == "blind" else "regime")
     book = match.book
     before = None
     if tape.event_steps is not None:
@@ -40,9 +35,6 @@ def play(run, tape, delay, arm):
             match.submit(run.reference.agents, adjusted_rule(match.obs[:, REGIME], delay))
         else:
             local = match.inputs()
-            if arm == "blind":
-                local[..., -3:-1] = 0
-                local[..., -1] = match.filter.forecast
             if arm == "fixed":
                 command = np.tanh(local[..., -1] * run.config.ppo.prior_scale)
             elif arm in ("regime", "blind"):
