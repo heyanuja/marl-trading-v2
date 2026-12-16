@@ -1,0 +1,87 @@
+// A short seeded market for play. The Python study uses separate, disjoint streams.
+const GameMarket = (() => {
+  "use strict";
+  const engine = typeof module === "undefined" ? Engine : require("./engine.js");
+  const turns = 24, lookback = 32, guest = 7;
+  const sum = xs => xs.reduce((a,b) => a + b, 0);
+
+  // Mulberry32 and a Box-Muller normal. A code fixes prices, never the agents' fills.
+  function marketStream(code) {
+    if (!/^[0-9a-f]{8}$/i.test(code)) throw new Error("Expected an eight-digit hex market code");
+    let state = parseInt(code, 16);
+    const random = () => {
+      state = (state + 0x6D2B79F5) | 0;
+      let z = Math.imul(state ^ (state >>> 15), 1 | state);
+      z ^= z + Math.imul(z ^ (z >>> 7), 61 | z);
+      return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+    };
+    const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    const mode = ["Switching", "Trending", "Reversals", "Surprise", "Noise"][Math.floor(random() * 5)];
+    const up = .32 + .26 * random(), down = -.32 - .26 * random();
+    let direction = random() < .5;
+    const jumpAt = mode === "Surprise" ? 5 + Math.floor(14 * random()) : -100;
+    const jump = (random() < .5 ? -1 : 1) * (.055 + .05 * random());
+    const last = [0,0,0], variance = last.map(() => 1e-4);
+    let t = -lookback, prices = [100,100,100];
+
+    function next() {
+      if (random() < .045) direction = !direction;
+      const phi = {Trending:up, Reversals:down, Switching:direction ? up : down, Noise:0, Surprise:up * .6}[mode];
+      const common = normal();
+      prices = prices.map((price,j) => {
+        const shock = Math.sqrt(variance[j]) * (.5 * common + Math.sqrt(.75) * normal())
+          * (t > jumpAt && t <= jumpAt + 12 ? 1.8 : 1);
+        const r = phi * last[j] + shock + (t === jumpAt ? jump : 0) - .5 * variance[j];
+        last[j] = r;
+        if (mode !== "Noise") variance[j] = Math.max(.000025, Math.min(.0009,
+          .000008 + .82 * variance[j] + .1 * shock ** 2));
+        return price * Math.exp(r);
+      });
+      t++;
+      return prices;
+    }
+    const warmup = [];
+    while (t < 0) { warmup.push(prices); next(); }
+    return {
+      first:prices, warmup, next,
+      quote:() => prices.map(() => (.65 + .7 * random()) * (t > jumpAt && t <= jumpAt + 12 ? .22 : 1)),
+      result:() => t === turns ? mode : null,
+    };
+  }
+
+  function start(code, models, cfg, challenger) {
+    const stream = marketStream(code);
+    const book = engine.session(stream.first, turns, models, cfg, {challenger, guest:true, warmup:stream.warmup});
+    const orders = [];
+    let depth = stream.quote();
+    function advance(order) {
+      const frame = book.advance(depth, stream.next, order);
+      orders.push(order.slice());
+      if (orders.length < turns) depth = stream.quote();
+      return frame;
+    }
+    return {
+      code, warmup:stream.warmup, frames:book.history, orders, advance,
+      get depth() { return orders.length === turns ? null : depth; },
+      get mode() { return stream.result(); },
+      // Counterfactuals are available only at the close. Recompute the entire
+      // auction and all agents' subsequent actions with a single user order removed.
+      skip(turn) {
+        if (!stream.result() || !Number.isInteger(turn) || turn < 1 || turn > turns) {
+          throw new Error("Review a completed turn after the market closes");
+        }
+        const alt = start(code, models, cfg, challenger);
+        for (let j = 0; j < turns; j++) alt.advance(j + 1 === turn ? [0,0,0] : orders[j]);
+        return alt.frames;
+      },
+    };
+  }
+
+  function instantEffect(frame, seat = guest) {
+    const trades = frame.accounts[seat].trades;
+    return sum(trades.map(f => f.amount * (frame.prices[f.j] / f.price - 1) - f.cost));
+  }
+
+  return {start, turns, guest, instantEffect};
+})();
+if (typeof module !== "undefined") module.exports = GameMarket;

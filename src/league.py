@@ -40,22 +40,42 @@ class LeagueConfig:
 class Match:
     """All seats face the same book, latency and price path."""
 
-    def __init__(self, tape, config=STANDARD, *, delay=0, crossing=True):
+    def __init__(self, tape, config=STANDARD, *, delay=0, crossing=True, guest=False, warmup=None):
         if delay not in (0, 1):
             raise ValueError("Only immediate and one-step settlement are supported")
         book = CrossingMarket if crossing else MarketBatch
-        self.book = book(tape, len(PLAYERS), config)
+        self.guest = guest
+        self.book = book(tape, len(PLAYERS) + int(guest), config)
         self.delay = delay
         self.pending = np.zeros(self.book.shape)
-        self.obs = self.book.observe()
         self.filter = RegimeFilter(self.book.markets, self.book.assets)
+        if warmup is not None:
+            # Public prices immediately preceding the first quote, with no prior trading.
+            quotes = np.concatenate((warmup, tape.prices[:1]), axis=0)
+            if not np.isfinite(quotes).all() or (quotes <= 0).any():
+                raise ValueError("Warm-up prices must be positive and finite")
+            for move in 100 * np.log(quotes[1:] / quotes[:-1]):
+                self.book.observe_move(move[:, None, :])
+                self.filter.update(move)
+        self.obs = self.book.observe()
 
     def inputs(self):
         return self.filter.features(self.obs[:, REGIME], self.pending[:, REGIME], self.delay)
 
-    def advance(self, opponents, command):
+    def advance(self, opponents, command, guest_order=None):
         cfg = self.book.config
         submitted = np.empty_like(self.pending)
+        if self.guest != (guest_order is not None):
+            raise ValueError("Submit a guest order exactly when a guest seat is open")
+        if self.guest:
+            order = np.asarray(guest_order)
+            if (
+                order.shape != submitted[:, -1].shape
+                or not np.isfinite(order).all()
+                or (np.abs(order) > 1).any()
+            ):
+                raise ValueError("Invalid guest order")
+            submitted[:, -1] = order
         submitted[:, :REGIME] = decide(opponents, self.obs[:, :REGIME])
         submitted[:, REGIME] = order_filter(
             command, self.filter.probabilities[:, [1]], cfg.fee_bps + cfg.half_spread_bps

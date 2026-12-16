@@ -142,6 +142,15 @@ class MarketBatch:
         self.cash = np.maximum(cash - (bought + buy_cost).sum(axis=-1), 0)
         return bids, bought, sold, buy_cost + sell_cost, np.zeros_like(bids)
 
+    def observe_move(self, move):
+        """Update public statistics from one completed log move in percentage points."""
+        self.lag_energy = 0.90 * self.lag_energy + 0.10 * self.last_move**2
+        self.covariance = 0.90 * self.covariance + 0.10 * move * self.last_move
+        self.variance = 0.90 * self.variance + 0.10 * move**2
+        self.fast = 0.55 * self.fast + 0.45 * move
+        self.slow = 0.90 * self.slow + 0.10 * move
+        self.last_move = move
+
     def step(self, actions):
         """Settle every seat at once, then mark at the next exogenous mid."""
         if self.t >= self.tape.steps:
@@ -162,12 +171,7 @@ class MarketBatch:
 
         self.t += 1
         move = 100 * np.log(self.mid / old_mid)
-        self.lag_energy = 0.90 * self.lag_energy + 0.10 * self.last_move**2
-        self.covariance = 0.90 * self.covariance + 0.10 * move * self.last_move
-        self.variance = 0.90 * self.variance + 0.10 * move**2
-        self.fast = 0.55 * self.fast + 0.45 * move
-        self.slow = 0.90 * self.slow + 0.10 * move
-        self.last_move = move
+        self.observe_move(move)
         self.wealth = self.cash + (self.units * self.mid).sum(axis=-1)
 
         reward = 100 * np.log(self.wealth / old_nav)
