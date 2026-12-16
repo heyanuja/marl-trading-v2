@@ -17,7 +17,7 @@ TIMINGS = ("immediate", "delayed")
 DRAWS = 2_000
 
 
-def simulate(run, tape, delay, *, crossing=True, fixed_rule=False, config=STANDARD):
+def simulate(run, tape, delay, *, crossing=True, fixed_rule=False, config=STANDARD, record=None):
     """Evaluate one population on all paths. Figures use realized amounts after costs."""
     match = Match(tape, config, delay=delay, crossing=crossing)
     book = match.book
@@ -30,7 +30,10 @@ def simulate(run, tape, delay, *, crossing=True, fixed_rule=False, config=STANDA
             if fixed_rule
             else run.agent.act(torch.from_numpy(local)).numpy()
         )
+        old_mid = book.mid
         _, info = match.advance(run.reference.agents, command)
+        if record is not None:
+            record(book, old_mid)
         peak = np.maximum(peak, book.wealth)
         drawdown = np.maximum(drawdown, 1 - book.wealth / peak)
         cash += book.cash / book.wealth
