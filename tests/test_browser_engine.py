@@ -70,7 +70,27 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
     html = (ROOT / "demo.html").read_text(encoding="utf-8")
     generated = tmp_path / "index.html"
     release(generated)
-    assert generated.read_bytes() == (ROOT / "demo.html").read_bytes()
+    # NumPy exp can differ by a few ulps between architectures. Check exact source,
+    # trained weights and reports, allowing roundoff only in generated price paths.
+    marker = '<script type="application/json" id="bundle">'
+
+    def unpack(doc):
+        prefix, rest = doc.split(marker)
+        raw, suffix = rest.split("</script>", 1)
+        obj = json.loads(raw)
+        prices = []
+        for study in (obj, obj["league"]):
+            for name in sorted(study["tapes"]):
+                for tape in study["tapes"][name]:
+                    prices.append(tape.pop("prices"))
+            for arm in ("neutral", "rally"):
+                prices.extend(study["events"].pop(arm))
+        return (prefix, suffix, obj), np.array(prices)
+
+    expected, reference = unpack(html)
+    rebuilt, prices = unpack(generated.read_text(encoding="utf-8"))
+    assert rebuilt == expected
+    np.testing.assert_allclose(prices, reference, rtol=1e-12)
     for filename in (
         "style.css",
         "app.js",
@@ -82,7 +102,6 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
     ):
         assert (ROOT / "src" / "visualization" / filename).read_text(encoding="utf-8") in html
     assert "{{" not in html
-    marker = '<script type="application/json" id="bundle">'
     bundle = json.loads(html.split(marker)[1].split("</script>")[0])
     report = json.loads((folder / "benchmark.json").read_text())
     assert bundle["report"] == report
@@ -91,6 +110,7 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
     frozen = json.loads((source / "summary.json").read_text())
     for analysis in ("attribution", "sensitivity"):
         frozen[analysis] = json.loads((source / f"{analysis}.json").read_text())
+    frozen["retraining"] = json.loads((source.parent / "retrained/summary.json").read_text())
     assert league["report"] == frozen
     assert set(league["tapes"]) == set(frozen["scenarios"])
     for j, (scenario, paths) in enumerate(league["tapes"].items()):

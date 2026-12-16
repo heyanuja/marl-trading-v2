@@ -1,8 +1,8 @@
-"""Render the portfolio research brief from the frozen standalone demo (ReportLab 4.4)."""
+"""Render the research brief from frozen results and the first shock path (ReportLab 4.4)."""
 
 import argparse
-import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import reportlab
 from reportlab.lib.colors import HexColor
@@ -11,7 +11,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-ROOT = Path(__file__).resolve().parents[2]
+from .visualize import frozen_study, replay_inputs
+
 W, H = 612, 792
 L, R = 46, W - 46
 INK, BODY, QUIET, LINE = "#132031", "#2F4051", "#52677B", "#D7E0E4"
@@ -39,11 +40,8 @@ class Paper:
         self.c.setCreator("MARL Trading research report generator")
         self.c.setTitle("When orders wait | MARL Trading v2.1")
         self.c.setSubject("Execution delay and transfer in a seven-agent market")
-        marker = '<script type="application/json" id="bundle">'
-        self.data = json.loads((ROOT / "demo.html").read_text().split(marker)[1].split("</script>")[0])[
-            "league"
-        ]
-        self.study = self.data["report"]
+        self.study = frozen_study()
+        self.data = replay_inputs(SimpleNamespace(**self.study["training"]), self.study, 12)
         self.stress = self.study["sensitivity"]["delayed"]
         self.synthetic = self.study["synthetic"]["delayed"]
         self.history = self.study["historical"]["delayed"]
@@ -114,7 +112,7 @@ class Paper:
     def footer(self, n):
         self.line(L, 738, R, 738)
         self.text(L, 759, "MARL TRADING     /     RESEARCH BRIEF", 8.5, MONO, QUIET)
-        self.text(R, 759, f"{n:02d}    /    06", 8.5, MONO, QUIET, "right")
+        self.text(R, 759, f"{n:02d}    /    07", 8.5, MONO, QUIET, "right")
 
     def heading(self, y, value):
         self.text(L, y, value, 13.2, BOLD)
@@ -476,9 +474,96 @@ class Paper:
         )
         self.c.showPage()
 
-    def transfer(self):
+    def retraining(self):
         self.page(
             5,
+            "Matched retraining",
+            "Give the alternatives time to learn",
+            "Would a simpler policy catch up if it trained from scratch? Each rival started with the same weights and saw the same markets as Regime PPO for 240 updates.",
+        )
+        data = self.study["retraining"]
+        mix = data["delayed"]["balanced"]
+        labels = {
+            "regime": "Regime PPO",
+            "blind": "Timing hidden",
+            "rolling": "Rolling forecast",
+            "no_baseline": "No inventory baseline",
+            "fixed": "Fixed filter",
+            "growth": "Growth PPO",
+        }
+        self.heading(190, "One-step delay, equal chances of a crash or rally")
+        self.para(
+            L,
+            211,
+            R - L,
+            "The follow-up uses 5,120 fresh synthetic paths and five training seeds. Gaps show Regime PPO minus the alternative in percentage points. The last two rows are the original references.",
+            10,
+            15,
+            BODY,
+            242,
+        )
+        rows = []
+        for k, label in labels.items():
+            row = mix[k]
+            rows.append(
+                (
+                    label,
+                    signed(row["return"]) + "%",
+                    f"{row['drawdown']:.2%}",
+                    signed(row["gap"]) if k != "regime" else "-",
+                    interval(row["gap_ci"]) if k != "regime" else "-",
+                )
+            )
+        self.table(
+            249,
+            ("Policy", "Return", "Drawdown", "Gap", "95% interval (pp)"),
+            rows,
+            (L + 8, 261, 349, 412, R - 8),
+            row=21,
+            highlight=0,
+        )
+        self.para(
+            L,
+            416,
+            R - L,
+            "Timing hidden always uses the one-step forecast. Rolling forecast uses a lag-adjusted persistence estimate and a constant uncertainty threshold. No inventory baseline removes the training adjustment for gains on existing holdings.",
+            9.4,
+            13.6,
+            QUIET,
+            456,
+        )
+        self.heading(486, "Did the result depend on the training seed?")
+        self.text(
+            L,
+            507,
+            "Return gap for each fit in percentage points. Positive cells favor Regime PPO.",
+            9.5,
+            TEXT,
+            QUIET,
+        )
+        self.box(L, 521, R - L, 22, "#E9EEF1", 3)
+        self.text(L + 8, 535, "Training change", 8.8, BOLD, QUIET)
+        for j, seed in enumerate(data["seeds"]):
+            self.text(280 + j * 63, 535, f"Seed {seed}", 8.8, BOLD, QUIET, "center")
+        for i, key in enumerate(("blind", "rolling", "no_baseline")):
+            y = 543 + 28 * i
+            self.text(L + 8, y + 17, labels[key], 9.4)
+            for j, gap in enumerate(mix[key]["seed_gaps"]):
+                x = 280 + j * 63
+                self.box(x - 30, y + 2, 60, 24, TINT if gap > 0 else "#FBEEEA", 2)
+                self.text(x, y + 17, signed(gap), 10, MONO, TEAL if gap > 0 else RUST, "center")
+            self.line(L, y + 28, R, y + 28)
+        self.note(
+            650,
+            "The fixed filter still earned more",
+            "Regime PPO beat the timing-hidden rival on all five seeds. The fixed filter earned 0.61 points more than Regime PPO and took a 7.14% mean maximum drawdown, against 2.63% for Regime PPO.",
+            74,
+        )
+        self.c.showPage()
+
+    def transfer(self):
+        self.page(
+            6,
             "Historical transfer",
             "A different market, a different winner",
             "We replayed historical industry returns with a one-step delay. Quotes, depth, spreads and fills are simulated. Asset count and price dynamics both change in this test.",
@@ -556,7 +641,7 @@ class Paper:
 
     def method(self):
         self.page(
-            6,
+            7,
             "Reproduction",
             "How to check the result",
             "The repository includes frozen model weights, the development sweep, an executable notebook and the evaluation design recorded before the held-out tests.",
@@ -597,7 +682,7 @@ class Paper:
             L,
             460,
             R - L,
-            "We averaged paired seed results within each path before 2,000 bootstrap draws. Synthetic draws were stratified by scenario. The 173 nonoverlapping historical windows were resampled in circular blocks of four. Intervals condition on the five fitted populations. The follow-up controls and return decomposition are exploratory.",
+            "We averaged paired seed results within each path before 2,000 bootstrap draws. Synthetic draws were stratified by scenario. The 173 nonoverlapping historical windows were resampled in circular blocks of four. Intervals condition on the five fitted populations. All follow-ups are exploratory. Retrained rivals inherited the selected settings.",
             9.9,
             14.7,
             BODY,
@@ -639,7 +724,15 @@ class Paper:
         self.c.showPage()
 
     def save(self):
-        for section in (self.cover, self.market, self.delay, self.robust, self.transfer, self.method):
+        for section in (
+            self.cover,
+            self.market,
+            self.delay,
+            self.robust,
+            self.retraining,
+            self.transfer,
+            self.method,
+        ):
             section()
         self.c.save()
 

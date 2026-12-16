@@ -462,3 +462,36 @@
   #stress-table th:last-child { white-space: normal; }
   #mix-variant { width: 100%; }
 }
+
+/* Paired retraining results. A shared zero makes sign changes visible across fits. */
+.refit-study {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); align-items: center;
+  gap: 45px; padding: var(--pad); margin-top: var(--gap);
+}
+.refit-study h2 { font-size: 22px; letter-spacing: -.03em; margin: 12px 0 10px; line-height: 1.22; }
+.refit-study p { font-size: 14px; line-height: 1.6; }
+.refit-select { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+.refit-select label { background: var(--surface); }
+.refit-select select { font-size: 13px; padding-left: 13px; }
+.refit-study .note, #refit-difference small { font-size: 12px; line-height: 1.55; color: var(--muted); }
+.refit-study .note { margin-top: 12px; }
+#refit-difference { font-size: 15px; }
+#refit-difference strong { font: 15px var(--mono); margin-left: 5px; white-space: nowrap; }
+#refit-difference small { display: block; margin-top: 6px; }
+#refit-dots { margin-top: 10px; }
+.seed-row { display: grid; grid-template-columns: 72px minmax(0,1fr) 84px; gap: 12px; align-items: center; height: 32px; }
+.seed-row span { font-size: 13px; }
+.seed-row span:first-child { color: var(--muted); }
+.seed-row span:last-child { text-align: right; font: 13px var(--mono); }
+.seed-track { position: relative; background: #ffffff07; height: 10px; border-radius: 2px; }
+.seed-track::before { content: ""; position: absolute; left: 50%; top: -11px; bottom: -11px; border-left: 1px solid #545e68; }
+.seed-track i { position: absolute; height: 100%; background: currentColor; opacity: .85; border-radius: 2px; }
+@media(max-width:860px) {
+  .refit-study { grid-template-columns: 1fr; gap: 20px; }
+}
+@media(max-width:560px) {
+  .refit-select label { width: 100%; }
+  .seed-row { gap: 8px; grid-template-columns: 62px minmax(0,1fr) 72px; }
+  .seed-row span, .seed-row span:last-child { font-size: 12px; }
+  .refit-study h2 { font-size: 20px; }
+}

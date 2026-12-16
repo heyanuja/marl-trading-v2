@@ -1,6 +1,7 @@
 """Bundle fitted networks, simulated markets and aggregate results into one offline HTML file."""
 
 import argparse
+import base64
 import json
 from pathlib import Path
 
@@ -87,20 +88,33 @@ def build_demo(runs, report, output, *, league=None):
         if league is not None or filename in ("style.css", "engine.js", "app.js"):
             value = (HERE / filename).read_text(encoding="utf-8")
         html = html.replace("{{" + filename + "}}", value)
+    if league is not None:
+        pdf = EXAMPLES.parent / "output/pdf/when-orders-wait.pdf"
+        html = html.replace("{{paper}}", base64.b64encode(pdf.read_bytes()).decode("ascii"))
     encoded = json.dumps(data, separators=(",", ":"), allow_nan=False)
     html = html.replace("{{data}}", encoded.replace("<", r"\u003c"))
     Path(output).write_text(html, encoding="utf-8")
 
 
+def frozen_study():
+    """Shared input for the interactive research page and the printable report."""
+    study = json.loads((EXAMPLES / "challenger/summary.json").read_text())
+    for name in ("attribution", "sensitivity"):
+        study[name] = json.loads((EXAMPLES / "challenger" / f"{name}.json").read_text())
+    controls = json.loads((EXAMPLES / "retrained/summary.json").read_text())
+    if controls["seeds"] != study["seeds"] or controls["updates"] != study["updates"]:
+        raise ValueError("Retrained controls must match the released seeds and training budget")
+    study["retraining"] = controls
+    return study
+
+
 def release(output):
-    """Recreate the portfolio demo from the two frozen studies, including the game."""
+    """Recreate the portfolio demo from the frozen studies, including the game and brief."""
     from src.league import Challenger
 
     baseline = json.loads((EXAMPLES / "study/benchmark.json").read_text())
-    study = json.loads((EXAMPLES / "challenger/summary.json").read_text())
+    study = frozen_study()
     runs = [Challenger.load(EXAMPLES / "challenger" / f"seed-{s}.pt") for s in study["seeds"]]
-    for name in ("attribution", "sensitivity"):
-        study[name] = json.loads((EXAMPLES / "challenger" / f"{name}.json").read_text())
     build_demo([run.reference for run in runs], baseline, output, league=(runs, study))
 
 

@@ -1,6 +1,6 @@
     <section id="research" aria-labelledby="research-title" hidden>
       <div class="page-head">
-        <div><h1 id="research-title">Research results</h1><p>Does a policy trained for delayed orders keep its advantage outside the simulator?</p></div>
+        <div><h1 id="research-title">Research results</h1><p>Does a policy trained for delayed orders keep its advantage outside the simulator? <a id="paper-download" class="text-link join-link" href="data:application/pdf;base64,{{paper}}" download="when-orders-wait.pdf">Research brief (PDF) ↓</a></p></div>
         <div class="tools">
           <label class="select-wrap scenario-select"><span data-icon="wave"></span><select id="sample" aria-label="Test sample"></select></label>
           <div class="segments" id="test-timing" role="group" aria-label="Execution timing">
@@ -57,6 +57,30 @@
         <div><div id="stress-summary" aria-live="polite"></div>
           <div class="table-scroll" tabindex="0" aria-label="Ablation results" id="stress-table"></div>
           <p class="note" id="stress-note"></p>
+        </div>
+      </article>
+      <article class="panel refit-study" id="refit-study" hidden>
+        <div>
+          <div class="eyebrow">Fresh paths · matched training</div>
+          <h2>Can a simpler policy catch up?</h2>
+          <p>We trained three rivals with the same initial weights, 240 updates and the same markets as Regime PPO. Compare one change at a time on new prices.</p>
+          <div class="refit-select">
+            <label class="select-wrap"><select id="refit-model" aria-label="Retrained comparison policy">
+              <option value="blind">Timing hidden</option>
+              <option value="rolling">Rolling forecast</option>
+              <option value="no_baseline">No inventory baseline</option>
+            </select></label>
+            <label class="select-wrap"><select id="refit-mix" aria-label="Shock assumption for retraining test">
+              <option value="balanced">Equal crashes and rallies</option>
+              <option value="crash">Downward jumps only</option>
+            </select></label>
+          </div>
+          <p id="refit-description" class="note"></p>
+        </div>
+        <div>
+          <div id="refit-difference" aria-live="polite"></div>
+          <div id="refit-dots" aria-label="Paired return differences by training seed"></div>
+          <p class="note" id="refit-detail"></p>
         </div>
       </article>
       <article class="panel results-table">

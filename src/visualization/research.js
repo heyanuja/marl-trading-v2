@@ -126,6 +126,33 @@ function createResearch(ui, league, openPath) {
   }
   $("jump-variant").onchange = stressTest;
 
+  const retrained = {
+    ...arms, blind:"Timing hidden", rolling:"Rolling forecast", no_baseline:"No inventory baseline",
+  };
+  function refit() {
+    $("refit-study").hidden = sample !== "synthetic";
+    if (sample !== "synthetic") return;
+    const key = $("refit-model").value, report = study.retraining;
+    const group = report[timing][$("refit-mix").value], row = group[key];
+    const gaps = row.seed_gaps, extent = Math.max(...gaps.map(Math.abs), .0001);
+    const wins = gaps.filter(x => x > 0).length;
+    $("refit-description").textContent = {
+      blind:"This policy never receives the delay or pending order. It always forecasts one step ahead, even during training.",
+      rolling:"A rolling estimate replaces the regime model. It still accounts for delay. The order threshold uses a constant uncertainty level.",
+      no_baseline:"The policy trains without adjusting the learning signal for price moves on inventory it already held.",
+    }[key];
+    $("refit-difference").innerHTML = `Regime PPO minus ${retrained[key]} <strong class="${tone(row.gap)}">${pp(row.gap)}</strong>
+      <small>${signed(group.regime.return)} vs. ${signed(row.return)} net return · 95% interval for the gap ${bounds(row.gap_ci, " pp")}</small>`;
+    $("refit-dots").innerHTML = gaps.map((value,i) => {
+      const x = 50 + 47 * value / extent;
+      return `<div class="seed-row"><span>Seed ${report.seeds[i]}</span>
+        <span class="seed-track"><i style="left:${Math.min(x,50)}%;width:${Math.abs(50-x)}%" class="${tone(value)}"></i></span>
+        <span class="${tone(value)}">${pp(value)}</span></div>`;
+    }).join("");
+    $("refit-detail").textContent = `Regime PPO led on ${wins} of ${gaps.length} training seeds. Each row averages ${fmt(report.paths*5,0)} new paths with ${timing === "immediate" ? "immediate" : "delayed"} execution. The interval resamples paths within scenarios.`;
+  }
+  $("refit-model").onchange = $("refit-mix").onchange = refit;
+
   function risk(row) {
     $("risk-table").innerHTML = `<table><thead><tr><th>Strategy</th><th>Net return</th><th>10th percentile</th>
       <th>Drawdown</th><th>Average cash</th><th>Turnover</th><th>Cost</th><th>Matched</th></tr></thead><tbody>` +
@@ -144,7 +171,7 @@ function createResearch(ui, league, openPath) {
     $("sample").value = sample;
     for (const node of $("test-timing").children) node.setAttribute("aria-pressed", (node.dataset.lag === "1") === (timing === "delayed"));
     const row = results();
-    forest(row); takeaway(row); bridge(); controls(row); stressTest(); risk(row);
+    forest(row); takeaway(row); bridge(); controls(row); stressTest(); refit(); risk(row);
   }
   function change(key) {
     sample = key;
@@ -186,6 +213,19 @@ function createResearch(ui, league, openPath) {
       for (const [k,arm,n] of variants) for (const [field,outcome] of Object.entries(arm)) {
         rows.push([k,lag,arms[field.replace("vs_", "")],field.startsWith("vs_") ? "regime_minus_control" : "return",
           outcome.mean,...outcome.ci,n,study.seeds.join(" ")]);
+      }
+    }
+    const ref = study.retraining;
+    for (const lag of ["immediate","delayed"]) {
+      const data = ref[lag];
+      for (const [mix,table] of Object.entries({balanced:data.balanced,crash_mix:data.crash,...data.scenarios})) {
+        const n = ref.paths * (mix === "balanced" || mix === "crash_mix" ? 5 : 1);
+        for (const [arm,record] of Object.entries(table)) {
+          const add = (metric,mean,ci,seed) => rows.push(["refit_" + mix,lag,retrained[arm],metric,mean,...(ci || ["",""]),n,seed || ref.seeds.join(" ")]);
+          for (const metric of ["return","drawdown","cost"]) add(metric,record[metric]);
+          if (record.gap_ci) add("regime_minus_control",record.gap,record.gap_ci);
+          record.seed_returns.forEach((value,i) => add("seed_return",value,null,ref.seeds[i]));
+        }
       }
     }
     return rows;
