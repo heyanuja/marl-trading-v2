@@ -1,4 +1,7 @@
 demo.html linguist-generated=true -diff
-examples/*/*.pt binary
+examples/**/*.pt binary
+examples/retrained/summary.json linguist-generated=true
+examples/challenger/attribution.json linguist-generated=true
+examples/challenger/sensitivity.json linguist-generated=true
 examples/challenger/summary.json linguist-generated=true
 examples/study/benchmark.json linguist-generated=true

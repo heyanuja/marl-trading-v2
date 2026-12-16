@@ -2,7 +2,7 @@
 
 **Can a trader predict the move it actually gets to earn?**
 
-[Offline demo](../demo.html#research) · [Six-page brief](../output/pdf/when-orders-wait.pdf) · [Analysis notebook](../notebooks/transfer.ipynb) · [Frozen results](../examples/challenger/summary.json) · [Reproduction](../README.md#reproduce-the-results)
+[Offline demo](../demo.html#research) · [Research brief](../output/pdf/when-orders-wait.pdf) · [Analysis notebook](../notebooks/transfer.ipynb) · [Frozen results](../examples/challenger/summary.json) · [Reproduction](../README.md#reproduce-the-results)
 
 Regime PPO beat the original Growth PPO by **1.96 percentage points** on synthetic paths with a one-step execution delay. The largest gain came in markets where price moves tended to reverse. A fixed rule using the same forecast did about as well as the learned policy in those markets. On historical industry returns the two PPO policies finished within **0.02 points** of one another. Buy-and-hold finished first.
 
@@ -122,7 +122,28 @@ The following experiments were prompted by the primary findings. The [first foll
 
 The delayed advantage over Growth PPO remained +1.58 points with balanced shocks. Against the **same filter without learning**, the gap reversed to **−0.58 points** [−0.74, −0.42]. A favorable comparison against one older policy is insufficient evidence for the neural adjustment itself.
 
-## 6. Limits and related work
+## 6. Can a simpler policy learn to handle a delay?
+
+Masking inputs during evaluation alone could penalize an agent that has learned to rely on them. We therefore [specified a second experiment](retraining-protocol.md) and trained 15 new agents. For each change, we paired five initializations, training market streams, latency schedules, opponents and the 240-update budget with the original challenger. Each variant inherited H’s other settings. The controls had no independent tuning sweep.
+
+The new evaluation used 5,120 fresh synthetic paths. We gave the crash and rally variants equal weight within the shock scenario and kept the other four scenarios at 20% each. The original fitted agents remained fixed. This is a check on fresh random draws from the same generator. It leaves the primary and historical evaluations intact.
+
+| Delayed execution, balanced shocks | Net return | Mean max drawdown | Regime PPO minus this policy, 95% interval |
+| --- | ---: | ---: | ---: |
+| Regime PPO | +1.67% | 2.63% | — |
+| Timing hidden throughout training and testing | +0.22% | 3.65% | +1.45 pp [+1.38, +1.52] |
+| Rolling forecast and constant uncertainty | +1.36% | 2.29% | +0.31 pp [+0.27, +0.35] |
+| No inventory baseline in training | +1.60% | 2.56% | +0.07 pp [+0.05, +0.10] |
+| Fixed filter | +2.28% | 7.14% | −0.61 pp [−0.76, −0.45] |
+| Growth PPO | +0.03% | 4.91% | +1.65 pp [+1.55, +1.74] |
+
+![The timing-aware agent leads across all five training seeds with a delay. The rolling forecast wins four of five times when orders execute immediately.](transfer-seeds.png)
+
+**Timing information mattered most.** All five seeds favored the challenger over the rival that learned without the clock, the outstanding command or the two-step forecast. Replacing the filter with a rolling forecast had a smaller effect and the comparison reversed with immediate fills. The average gain from the inventory baseline was only 0.07 points under delay and seed-level differences ranged from −0.65 to +0.57. A narrow interval over price paths can coexist with sensitivity to training initialization.
+
+**The learning trade-off replicated.** Regime PPO trailed the fixed rule on all five seeds with balanced shocks. Its mean maximum drawdown was 4.51 points smaller, calculated before rounding. On the one-sided crash mix the learned correction regained a 0.57-point lead. How desirable that exchange is depends on the objective. The [saved controls and complete results](../examples/retrained) include both timing conditions, both shock mixes and individual scenarios.
+
+## 7. Limits and related work
 
 - The regime model encodes a structural feature of the price generator. Even fresh paths share that structure. The fixed rule and tests outside the generator help bound the claim.
 - The auction models temporary execution costs and scarce depth. There is no limit-order queue, permanent price formation, asynchronous news or exchange calibration. [ABIDES](https://arxiv.org/abs/1904.12066) provides a contrasting discrete-event market design.

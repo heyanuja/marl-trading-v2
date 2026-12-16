@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,7 +13,18 @@ from src.environment.market import synthetic_tape
 from src.experiment import Experiment, Training
 from src.league import REGIME, Challenger, Match, rolling_forecast
 from src.league_benchmark import simulate
-from src.retraining import ARMS, CONTROLS, METRICS, combine, configuration, estimate, study
+from src.retraining import (
+    ARMS,
+    CONTROLS,
+    METRICS,
+    SEEDS,
+    UPDATES,
+    combine,
+    configuration,
+    estimate,
+    load_runs,
+    study,
+)
 
 
 def test_signals_affect_features_and_gate_but_keep_the_real_queue():
@@ -89,3 +101,34 @@ def test_balanced_mix_weights_paired_jumps_once():
             assert b["return"] == pytest.approx(a["return"] + 0.1 * jump)
             if key != "regime":
                 assert b["gap"] == pytest.approx(table["balanced"]["regime"]["return"] - b["return"])
+
+
+def test_released_controls_have_matching_histories_and_paired_results():
+    root = Path(__file__).resolve().parents[1] / "examples/retrained"
+    populations = load_runs(root)
+    report = json.loads((root / "summary.json").read_text())
+    assert report["seeds"] == list(SEEDS)
+    assert report["updates"] == UPDATES
+    for group in populations:
+        assert len(group["regime"].history) == UPDATES
+        for k in CONTROLS:
+            assert any(
+                not torch.equal(left, right)
+                for left, right in zip(
+                    group["regime"].agent.model.actor.parameters(),
+                    group[k].agent.model.actor.parameters(),
+                    strict=True,
+                )
+            )
+    for timing in ("immediate", "delayed"):
+        table = report[timing]
+        for case in [table["balanced"], table["crash"], *table["scenarios"].values()]:
+            assert set(case) == set(ARMS)
+            for name, data in case.items():
+                assert data["return"] == pytest.approx(np.mean(data["seed_returns"]))
+                if name == "regime":
+                    continue
+                differences = np.subtract(case["regime"]["seed_returns"], data["seed_returns"])
+                np.testing.assert_allclose(differences, data["seed_gaps"], atol=1e-12)
+                assert np.mean(differences) == pytest.approx(data["gap"])
+                assert data["gap_ci"][0] <= data["gap_ci"][1]
