@@ -1,0 +1,62 @@
+    <section id="liquidity" aria-labelledby="liquidity-title" hidden>
+      <div class="page-head">
+        <div>
+          <h1 id="liquidity-title">Liquidity study</h1>
+          <p id="liquidity-idea"></p>
+        </div>
+        <a class="button" id="liquidity-lab" data-icon="lab" href="#lab">Try the primary pair in Lab</a>
+      </div>
+      <div class="study-layout">
+        <article class="panel compare-matrix">
+          <div class="panel-head">
+            <h2 id="liquidity-comparison"></h2>
+            <div class="segments" id="liquidity-metric" role="group" aria-label="Measure the difference in">
+              <button data-measure="return">Net return</button>
+              <button data-measure="score">Score</button>
+            </div>
+          </div>
+          <div id="liquidity-matrix" role="group" aria-label="Choose timing and liquidity refill"></div>
+          <p id="liquidity-scale" class="note"></p>
+        </article>
+        <article class="panel study-result">
+          <div class="eyebrow" id="liquidity-condition"></div>
+          <div id="liquidity-result" aria-live="polite"></div>
+          <p id="liquidity-interval"></p>
+          <label class="field"><span>Compare with</span><span class="select-wrap">
+            <select id="liquidity-opponent"></select>
+          </span></label>
+          <p id="liquidity-opponent-note" class="note"></p>
+        </article>
+      </div>
+      <div class="evidence-pair">
+        <article class="panel">
+          <div class="panel-head"><h2>By market type</h2><span class="sub">Paired difference</span></div>
+          <div class="breakdown" id="liquidity-scenes"></div>
+          <p class="note">Each row uses 1,024 simulated paths. Shock paths pair a crash with a rally.</p>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><h2>By training seed</h2><span class="sub" id="liquidity-wins"></span></div>
+          <div class="breakdown" id="liquidity-seeds"></div>
+          <p class="note">Each row uses all 5,120 paths. Differences across fits show how training affects the result.</p>
+        </article>
+      </div>
+      <article class="panel study-policy-table">
+        <div class="panel-head"><h2>All policies</h2><span class="sub" id="liquidity-book"></span></div>
+        <div class="table-scroll" id="liquidity-table" tabindex="0" aria-label="Returns, risk, costs and exposure"></div>
+        <p class="note">Drawdown is the mean peak-to-trough loss. Costs are relative to starting wealth. Cash is the average share of wealth in cash. The score subtracts 0.2 times drawdown from net return.</p>
+      </article>
+      <article class="panel research-design">
+        <div>
+          <h2>What this test measures</h2>
+          <p id="liquidity-protocol"></p>
+          <p>With 25% refill, each asset recovers a quarter of its missing outside liquidity per step. Each policy faces the same starting book, market shocks and six opponents. Their orders can change later fills and depth. Mid-prices stay fixed.</p>
+          <p>We average five trained populations per path before 2,000 paired bootstrap draws within market types. Intervals describe these fitted populations. These tests use synthetic markets only.</p>
+        </div>
+        <div>
+          <h2>Explore</h2>
+          <a class="text-link" id="liquidity-read" target="_blank" rel="noopener noreferrer">Study design on GitHub ↗</a>
+          <a class="text-link" id="liquidity-other"></a>
+          <a class="text-link" href="#research?sample=historical">Historical transfer test →</a>
+        </div>
+      </article>
+    </section>

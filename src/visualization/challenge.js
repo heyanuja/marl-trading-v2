@@ -19,6 +19,14 @@ function createChallenge(ui, models, challenger, config) {
   const byValue = () => seatNames.map((_, i) => i)
     .sort((a,b) => last().accounts[b].nav - last().accounts[a].nav || (b === guest) - (a === guest));
 
+  // Keep the current market and incoming invitation in the address bar.
+  // A player's finished orders only go into the explicit share link.
+  function syncMarket() {
+    DemoLinks.replace(DemoLinks.make("challenge", {
+      market:game.code, run:rival ? GameMarket.encodeRun(rival) : null
+    }));
+  }
+
   function newGame(code = randomCode(), run = null) {
     rival = run;
     rivalRun = null;
@@ -26,6 +34,7 @@ function createChallenge(ui, models, challenger, config) {
     $("match-invite").textContent = rival
       ? "A friend challenged you. You’ll both face the same prices and liquidity. Compare scores after round 24." : "";
     game = GameMarket.start(code, models, config, challenger);
+    syncMarket();
     draft = [0,0,0];
     alt = null;
     focused = -1;
@@ -364,7 +373,7 @@ function createChallenge(ui, models, challenger, config) {
       if (/^[0-9A-F]{8}$/.test(code) && (game?.code !== code || (orders ? run : null) !== (rival && GameMarket.encodeRun(rival)))) {
         newGame(code,orders);
       } else if (!game) newGame();
-      else { chart(); reviewChart(); }
+      else { syncMarket(); chart(); reviewChart(); }
     },
     closed,
     hash() {

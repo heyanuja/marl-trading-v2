@@ -26,15 +26,23 @@ const DemoLinks = (() => {
   }
   const flag = (params,key,value) => !!number(params,key,0,1,Number(value));
   const model = (params,seeds) => Math.max(0,seeds.indexOf(number(params,"seed",0,99999999,seeds[0])));
-  const execution = (params, base) => ({
-    delay:number(params,"delay",0,1,0),
-    depth:number(params,"depth",10,300,100,5),
-    fee:number(params,"fee",0,30,base.fee_bps),
-    crossing:flag(params,"crossing",true),
-    rule:flag(params,"rule",false),
-    refill:params.get("refill") === "25" ? 25 : 100,
-    horizon:flag(params,"horizon",false),
-  });
-  return {read, make, pick, number, flag, model, execution};
+  function execution(params,base) {
+    const mix = pick(params,"mix",["adaptive","equal"],"none");
+    return {
+      mix,
+      delay:number(params,"delay",0,1,0),
+      depth:number(params,"depth",10,300,100,5),
+      fee:number(params,"fee",0,30,base.fee_bps),
+      crossing:flag(params,"crossing",true),
+      rule:mix === "none" && flag(params,"rule",false),
+      refill:params.get("refill") === "25" ? 25 : 100,
+      horizon:mix === "none" && flag(params,"horizon",false),
+    };
+  }
+  function replace(hash) {
+    if (location.hash === hash) return;
+    try { history.replaceState(null,"",hash); } catch { /* File origins may restrict history. */ }
+  }
+  return {read, make, pick, number, flag, model, execution, replace};
 })();
 if (typeof module !== "undefined") module.exports = DemoLinks;

@@ -146,3 +146,59 @@ def test_four_move_policy_and_depth_recovery(seed, delay, crossing, rule, refill
         np.testing.assert_allclose([a["nav"] for a in accounts], match.book.wealth[0], atol=0.03)
         fills = [[trade["amount"] for trade in a["trades"]] for a in accounts]
         np.testing.assert_allclose(fills, info["notional"][0], atol=0.03)
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js required for engine comparison")
+@pytest.mark.parametrize("method,mix", [("direction", "adaptive"), ("0.5", "equal")])
+@pytest.mark.parametrize("delay,refill", [(0, 1.0), (1, 0.25)])
+def test_blend_parity_and_visible_weights(method, mix, delay, refill):
+    from src.blend import FITS, horizon_weight, mixture
+    from src.refill import load_conditions
+
+    fits = load_conditions(FITS)[delay + 1]
+    run = fits["regime"]
+    tape = synthetic_tape(343, 96, 1, 3, "rotation")
+    params = {
+        "models": [export_actor(a) for a in run.reference.agents],
+        "tape": export_tape(tape, 0),
+        "config": asdict(STANDARD),
+        "options": {
+            "challenger": export_actor(run.agent),
+            "partner": export_actor(fits["horizon"].agent),
+            "mix": mix,
+            "delay": delay,
+            "refill": refill,
+        },
+    }
+    out = subprocess.run(
+        [NODE, "-e", JS],
+        input=json.dumps(params),
+        text=True,
+        capture_output=True,
+        check=True,
+        cwd=ROOT,
+        timeout=15,
+    )
+    frames = json.loads(out.stdout)
+    sim = Match(tape, delay=delay, refill=refill)
+    combined = mixture(fits, method)
+    for t, frame in enumerate(frames[1:]):
+        local = sim.inputs()
+        four = sim.filter.cumulative_forecast(delay, 4, 96 - t)
+        weights = sim.filter.probabilities
+        command = combined(local, four, weights)
+        if t + delay < 96:
+            visible = frames[t + 1 + delay]["mixture"]
+            np.testing.assert_allclose(visible["weight"], horizon_weight(weights, method), atol=1e-10)
+            w = visible["weight"]
+            weighted = (1 - w) * np.array(visible["short"]) + w * np.array(visible["long"])
+            np.testing.assert_allclose(weighted, command[0], atol=2e-5)
+        _, info = sim.advance(run.reference.agents, command)
+        np.testing.assert_allclose(
+            frame["capacity"],
+            sim.book.tape.depth[t, 0] * STANDARD.depth * STANDARD.initial_wealth * frame["available"],
+            atol=1e-8,
+        )
+        np.testing.assert_allclose([a["nav"] for a in frame["accounts"]], sim.book.wealth[0], atol=0.03)
+        amounts = [[f["amount"] for f in a["trades"]] for a in frame["accounts"]]
+        np.testing.assert_allclose(amounts, info["notional"][0], atol=0.03)

@@ -77,7 +77,7 @@
   $("model").innerHTML = seeds.map((n, i) => `<option value="${i}">Seed ${n}</option>`).join("");
   $("scrub").max = steps;
   const defaults = () => ({model:0, fee:base.fee_bps, depth:100, shared:true, shock:false,
-    expanded:!!league, delay:0, crossing:true, rule:false, refill:100, horizon:false});
+    expanded:!!league, delay:0, crossing:true, rule:false, refill:100, horizon:false, mix:"none"});
   const shockStep = Math.max(1, Math.round(steps * 0.6));
   let settings = defaults();
   let market = "rotation", path = 0, seat = league ? 6 : 0, step = steps, view = "equity", outcome = "crash";
@@ -86,10 +86,12 @@
   const account = () => last().accounts[seat];
   const marketName = () => scenarios[market][0];
 
-  const comparePolicy = () => settings.expanded && (settings.horizon || settings.rule);
-  const referenceName = () => comparePolicy() ? "Regime PPO in seat 7" : "Default settings";
+  const comparePolicy = () => settings.expanded && Experiment.replacement(settings);
+  const referenceName = () => comparePolicy() ? Experiment.trader(Experiment.reference(base,settings)) + " in seat 7" : "Default settings";
   function descriptionFor(i) {
     if (i !== 6) return descriptions[i];
+    if (settings.mix === "adaptive") return "Gives more weight to Horizon PPO as trends become more likely relative to reversals.";
+    if (settings.mix === "equal") return "Averages Regime PPO and Horizon PPO before applying the order threshold.";
     if (settings.rule) return settings.horizon ? "Trades the four-move forecast without a learned correction." :
       "Acts on the filtered forecast alone. The learned correction is off.";
     if (settings.horizon) return "Forecasts up to four moves after execution. Trained with both slow and full liquidity refill.";
@@ -114,11 +116,12 @@
     const prices = alternative ? events[outcome][path] : source.prices;
     const tape = Engine.stress({prices, depth:source.depth}, shockStep, shock ? 0.08 : 0);
     const challenger = expanded ? (horizon ? league.horizons : league.actors)[model] : null;
-    const options = {challenger, delay, crossing:expanded && crossing, rule, horizon, refill:refill/100};
+    const options = {challenger, delay, crossing:expanded && crossing, rule, horizon, refill:refill/100,
+      mix:settings.mix, partner:league?.horizons?.[model]};
     frames = Engine.simulate(tape, models[model], cfg, options);
     if (comparePolicy()) {
       reference = Engine.simulate(tape, models[model], cfg,
-        {...options, challenger:league.actors[model], rule:false, horizon:false});
+        {...options, challenger:league.actors[model], rule:false, horizon:false, mix:Experiment.reference(base,settings).mix});
     } else {
       reference = alternative || shock || depth !== 100 || !shared || fee !== base.fee_bps || delay || refill < 100 || (expanded && !crossing)
         ? Engine.simulate(tapes[market][path], models[model], base, {challenger}) : null;
@@ -135,7 +138,7 @@
       delay && "Orders fill one step later",
       expanded && !crossing && shared && "No internal matching",
       expanded && refill < 100 && "25% refill",
-      expanded && (rule || horizon) && seats[6] + " in seat 7",
+      comparePolicy() && seats[6] + " in seat 7",
       fee !== base.fee_bps && fee + " bp fee",
       depth !== 100 && depth + "% depth",
       !shared && "Separate books",
@@ -405,6 +408,7 @@
     const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
     const prior = Math.tanh(config.ppo.prior_scale * trade.forecast) * prev.nav * base.max_order;
     const referenceOrder = seat < 2 ? row("Rule alone, same balance", sizeLabel(prior)) :
+      seat === 6 && frame.mixture ? row("Weight on Horizon PPO",pct(frame.mixture.weight,1)) :
       seat === 6 ? row("Filtered rule alone", sizeLabel(trade.prior * prev.nav * base.max_order)) : "";
     const title = direction(trade.amount) + " " + assetNames[j];
     $("trade-title").textContent = title;
@@ -456,7 +460,13 @@
     const label = regimeLabels[probs.indexOf(Math.max(...probs))].toLowerCase();
     const trades = last().accounts[6].trades;
     const command = v => Math.abs(v) < 1e-6 ? "Hold" : (v > 0 ? "Buy " : "Sell ") + pct(Math.abs(v)*base.max_order,1);
+    const mix = last().mixture;
     const summary = step <= settings.delay ? '<p>No decision has settled yet. Advance the replay to inspect the orders.</p>' :
+      mix ? `<p>For the fills in step ${step}, the trader gave <b>${pct(mix.weight,1)}</b> weight to Horizon PPO.
+      ${settings.mix === "adaptive" ? "That is the probability of a trend divided by the combined probabilities of trend and reversal." : "The blend weights both commands equally."}</p>
+      <div class="table-scroll"><table><thead><tr><th>Asset</th><th>Regime PPO</th><th>Horizon PPO</th><th>Order</th></tr></thead>
+      <tbody>${trades.map((f,j) => `<tr><td>${assetNames[j]}</td><td>${command(mix.short[j])}</td><td>${command(mix.long[j])}</td><td>${command(f.action)}</td></tr>`).join("")}</tbody></table></div>
+      <p>The two policies see the same account through step ${t}. Their commands are combined before applying a ${pct(last().band,1)} threshold and rescaling the remainder. These orders precede the cash and inventory checks.</p>` :
       `<p>For the fills in step ${step}, the order was chosen before step ${t+1}. The filter gave the highest weight to <b>${label}</b>. The actor only saw prices through step ${t}.</p>
        <div class="table-scroll"><table><thead><tr><th>Asset</th><th>Forecast</th><th>Rule alone</th><th>Order</th></tr></thead>
        <tbody>${trades.map(f => `<tr><td>${assetNames[f.j]}</td><td>${signed(f.forecast/100)}</td><td>${command(f.prior)}</td>
@@ -469,6 +479,18 @@
       <h3>What the filter sees</h3><p>A sequence of moves in the same direction supports a trend. Alternating moves support a reversal. Weak evidence makes small orders harder to justify. These weights are estimates from past prices. The agent never receives the simulator’s regime label.</p>`;
     $("model-info").showModal();
   };
+
+  $("blend-readout").onclick = () => $("regime").click();
+  function blendStrip() {
+    const mix = last().mixture;
+    const el = $("blend-readout");
+    el.hidden = !mix;
+    if (!mix) return;
+    const right = Math.round(100 * mix.weight);
+    el.style.setProperty("--short",(100-right)+"%");
+    el.innerHTML = `<span>Regime ${100-right}%</span><i></i><span>Horizon ${right}%</span>${icon("help")}`;
+    el.setAttribute("aria-label",`Inspect commands, Regime ${100-right}%, Horizon ${right}%`);
+  }
 
   function depthStrip() {
     $("refill-strip").hidden = settings.refill === 100;
@@ -497,6 +519,7 @@
   };
 
   function render() {
+    blendStrip();
     depthStrip();
     $("scrub").value = step;
     $("scrub").style.setProperty("--progress", pct(step / steps));
@@ -581,15 +604,24 @@
     $("crossing").checked = s.crossing;
     $("rule").checked = s.rule;
     $("slow").checked = s.refill < 100;
-    $("horizon").checked = s.horizon;
+    $("replay-policy").value = s.horizon ? "horizon" : s.mix === "none" ? "regime" : s.mix;
     optionsVisibility();
     sliders();
   }
   function optionsVisibility() {
     $("league-options").hidden = $("population").value !== "league";
     $("crossing").disabled = $("slow").disabled = !$("shared").checked;
+    const kind = $("replay-policy").value;
+    $("policy-note").textContent = {
+      regime:"Forecast the first move after the fill.",
+      horizon:"Forecast up to four moves. Compare with Regime PPO on the same book.",
+      adaptive:"Let the filter weight the two forecasts. The dashed line uses an equal blend.",
+      equal:"Give each trader half the weight. The dashed line uses Regime PPO.",
+    }[kind];
+    $("rule").disabled = ["adaptive","equal"].includes(kind);
+    if ($("rule").disabled) $("rule").checked = false;
   }
-  $("population").onchange = $("shared").onchange = optionsVisibility;
+  $("replay-policy").onchange = $("population").onchange = $("shared").onchange = optionsVisibility;
   $("timing").onclick = e => {
     if (e.target.dataset.delay !== undefined) { settings.delay = Number(e.target.dataset.delay); recalculate(); }
   };
@@ -604,7 +636,7 @@
     if (expanded !== settings.expanded) { seat = expanded ? 6 : 0; path = 0; }
     settings = {expanded, delay:expanded ? settings.delay : 0, crossing:$("crossing").checked, rule:expanded && $("rule").checked,
       model: Number($("model").value), fee: Number($("fee").value), depth: Number($("depth").value),
-      horizon:expanded && !!league.horizons && $("horizon").checked,
+      ...(expanded && league.horizons ? Experiment.policy($("replay-policy").value) : {horizon:false,mix:"none"}),
       refill:expanded && $("shared").checked && $("slow").checked ? 25 : 100,
       shared: $("shared").checked, shock: settings.shock};
     $("drawer").close();
@@ -734,6 +766,7 @@
   const ui = { $, fmt, dollars, signed, pct, tone, icon, dot, pad, line, colors, assetColors, assetNames,
     scenarios, names:league?.report.seats || originalSeats };
   const lab = league && createLab(ui, bundle);
+  const liquidity = league?.blend && createLiquidity(ui, league);
   const challenge = league && createChallenge(ui, models[0], league.actors[0], base);
   const research = league && createResearch(ui, league, (scenario, timing) => {
     market = scenario;
@@ -752,14 +785,15 @@
   function download() {
     let rows;
     if (page === "replay") {
-      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units","crossed","delay","decision_step","matched_book","fixed_seventh","population","refill_pct","quote_available_pct","outside_depth","forecast_horizon"]];
+      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units","crossed","delay","decision_step","matched_book","fixed_seventh","population","refill_pct","quote_available_pct","outside_depth","forecast_horizon","horizon_weight","regime_command","horizon_command"]];
       for (const frame of frames.slice(1)) frame.accounts.forEach((a, i) => {
         for (const trade of a.trades) rows.push([market, market === "shock" ? outcome : "", path + 1, seeds[settings.model], settings.fee, settings.depth, settings.shared,
           settings.shock, frame.t, seats[i], a.nav, a.cash, assetNames[trade.j], trade.price, frame.prices[trade.j], trade.action,
           trade.requested, trade.amount, trade.cost, a.units[trade.j],trade.crossed,settings.delay,
           trade.decided < 0 ? "" : trade.decided + 1,settings.expanded && settings.crossing && settings.shared,
           settings.expanded && settings.rule,seats.length,settings.refill,frame.available[trade.j]*100,
-          frame.capacity[trade.j],settings.expanded ? (settings.horizon ? 4 : 1) : ""]);
+          frame.capacity[trade.j],settings.expanded && i===6 ? (frame.mixture ? "1 and 4" : settings.horizon ? 4 : 1) : "",
+          i===6 ? frame.mixture?.weight : "",i===6 ? frame.mixture?.short[trade.j] : "",i===6 ? frame.mixture?.long[trade.j] : ""]);
       });
     } else if (page === "lab") {
       rows = lab.exportRows();
@@ -767,6 +801,8 @@
       rows = challenge.exportRows();
     } else if (page === "research") {
       rows = research.exportRows();
+    } else if (page === "liquidity") {
+      rows = liquidity.exportRows();
     } else {
       rows = [["scenario","agent","metric","mean","ci_low","ci_high","paths","training_seeds"]];
       const events = Object.entries(report.events).map(([k,v]) => ["event_" + k,v]);
@@ -795,7 +831,7 @@
       shared:flag(params,"shared",true), shock:flag(params,"shock",false)};
     if (!expanded) Object.assign(settings, {delay:0,rule:false,crossing:false});
     if (!expanded || !settings.shared) settings.refill = 100;
-    if (!expanded || !league.horizons) settings.horizon = false;
+    if (!expanded || !league.horizons) { settings.horizon = false; settings.mix = "none"; }
     const source = expanded ? league : bundle;
     path = number(params,"path",1,source.tapes[market].length,1)-1;
     seat = number(params,"seat",1,expanded ? 7 : 6,expanded ? 7 : 1)-1;
@@ -833,6 +869,10 @@
       title = "Share this comparison";
       description = "Open the same research sample, execution timing and comparison settings.";
       hash = research.hash();
+    } else if (page === "liquidity") {
+      title = "Share this experiment";
+      description = "Open the same policy comparison, metric and execution conditions.";
+      hash = liquidity.hash();
     } else {
       title = "Share this replay";
       description = "Open this exact step with your selected trader, chart and market settings.";
@@ -862,11 +902,12 @@
     pause();
     const pages = ["replay", "benchmarks", "method"];
     if (league) pages.push("challenge", "lab", "research");
+    if (liquidity) pages.push("liquidity");
     const {name,params} = league ? DemoLinks.read(location.hash) : {name:location.hash.slice(1)};
     page = pages.includes(name) ? name : "replay";
     for (const p of pages) $(p).hidden = p !== page;
     document.querySelectorAll("nav a").forEach(el => {
-      if (el.hash === "#" + (league && page === "benchmarks" ? "research" : page)) el.setAttribute("aria-current", "page");
+      if (el.hash === "#" + (league && ["benchmarks","liquidity"].includes(page) ? "research" : page)) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
     });
     $("share").hidden = !league || page === "method" || page === "benchmarks";
@@ -879,6 +920,14 @@
     if (page === "lab") lab.show(params);
     if (page === "challenge") challenge.show(params);
     if (page === "research") research.show(params);
+    $("study-tabs").hidden = !liquidity || !["research","liquidity"].includes(page);
+    if (!$("study-tabs").hidden) {
+      const active = page === "liquidity" ? liquidity.show(params) : "base";
+      for (const item of $("study-tabs").children) {
+        if (item.dataset.study === active) item.setAttribute("aria-current","page");
+        else item.removeAttribute("aria-current");
+      }
+    }
     document.title = "MARL Trading · " + $(page).querySelector("h1").textContent;
     if (page === "benchmarks") renderBenchmark();
     if (page === "replay") {
@@ -893,9 +942,7 @@
     if (!league || !anchor || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const hash = page === "research" ? research.hash() :
       page === "replay" ? replayHash() : null;
-    if (hash && anchor.hash.split("?")[0] !== "#" + page) {
-      try { history.replaceState(null,"",hash); } catch { /* File origins may restrict history. */ }
-    }
+    if (hash && anchor.hash.split("?")[0] !== "#" + page) DemoLinks.replace(hash);
   });
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => {

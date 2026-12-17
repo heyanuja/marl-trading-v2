@@ -3,19 +3,29 @@
 const Experiment = (() => {
   "use strict";
   const engine = typeof module === "undefined" ? Engine : require("./engine.js");
-  const standard = base => ({delay:0, depth:100, fee:base.fee_bps, crossing:true, rule:false, refill:100, horizon:false});
+  const standard = base => ({delay:0, depth:100, fee:base.fee_bps, crossing:true, rule:false, refill:100, horizon:false, mix:"none"});
   // To compare two policies, isolate the seat change by matching the book.
-  const reference = (base, s) => s.horizon || s.rule ? {...s,horizon:false,rule:false} : standard(base);
-  const trader = s => s.horizon ? (s.rule ? "4-move rule" : "Horizon PPO") : (s.rule ? "Filtered rule" : "Regime PPO");
+  const replacement = s => s.horizon || s.rule || s.mix !== "none";
+  const reference = (base, s) => replacement(s) ?
+    {...s,horizon:false,rule:false,mix:s.mix === "adaptive" ? "equal" : "none"} : standard(base);
+  function trader(s) {
+    if (s.mix === "adaptive") return "Adaptive blend";
+    if (s.mix === "equal") return "50/50 blend";
+    return s.horizon ? (s.rule ? "4-move rule" : "Horizon PPO") : (s.rule ? "Filtered rule" : "Regime PPO");
+  }
+  function policy(id) {
+    return {horizon:id === "horizon", mix:["adaptive","equal"].includes(id) ? id : "none"};
+  }
   const mean = xs => xs.reduce((sum,x) => sum + x, 0) / xs.length;
 
   function replay(data, path, fit, settings) {
     const {base, models, actors, horizons, tapes} = data;
     const {market, index} = path;
-    const {delay, depth, fee, crossing, rule, refill, horizon} = settings;
+    const {delay, depth, fee, crossing, rule, refill, horizon, mix} = settings;
     const cfg = {...base, depth:base.depth * depth / 100, fee_bps:fee};
     return engine.simulate(tapes[market][index], models[fit], cfg,
-      {challenger:(horizon ? horizons : actors)[fit], delay, crossing, rule, horizon, refill:refill/100});
+      {challenger:(horizon ? horizons : actors)[fit], partner:horizons?.[fit], mix,
+        delay, crossing, rule, horizon, refill:refill/100});
   }
 
   function summarize(frames) {
@@ -55,15 +65,15 @@ const Experiment = (() => {
     paths.forEach(({market,index},i) => results[i].forEach(({before,after},fit) => {
       names.forEach((name,seat) => {
         const a = before[seat], b = after[seat];
-        rows.push([market,index+1,seeds[fit],seat+1,name,seat === 6 ? trader(settings) : name,
+        rows.push([market,index+1,seeds[fit],seat+1,seat === 6 ? trader(c) : name,seat === 6 ? trader(settings) : name,
           c.fee,settings.fee,c.depth,settings.depth,c.delay,settings.delay,c.crossing,settings.crossing,
-          c.refill,settings.refill,settings.rule,settings.horizon ? 4 : 1,
+          c.refill,settings.refill,settings.rule,settings.mix === "none" ? (settings.horizon ? 4 : 1) : "1 and 4",
           a.net,b.net,100*(b.net-a.net),a.drawdown,b.drawdown,a.cost,b.cost,a.turnover,b.turnover]);
       });
     }));
     return rows;
   }
-  return {standard, reference, trader, replay, summarize, pairs, difference, mean, csv};
+  return {standard, replacement, reference, trader, policy, replay, summarize, pairs, difference, mean, csv};
 })();
 if (typeof module !== "undefined") module.exports = Experiment;
 

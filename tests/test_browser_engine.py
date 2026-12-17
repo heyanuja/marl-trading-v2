@@ -12,6 +12,7 @@ import pytest
 from src.environment.market import synthetic_tape
 from src.environment.trading_env import STANDARD, MarketBatch
 from src.experiment import SEATS, Experiment, Training, decide
+from src.league import Challenger
 from src.visualization.visualize import export_actor, export_tape, release
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,9 +102,13 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
         "research.js",
         "experiment.js",
         "links.js",
+        "social.html",
         "lab.css",
         "lab.html",
         "lab.js",
+        "liquidity.html",
+        "liquidity.css",
+        "liquidity.js",
     ):
         assert (ROOT / "src" / "visualization" / filename).read_text(encoding="utf-8") in html
     assert "{{" not in html
@@ -117,6 +122,11 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
         frozen[analysis] = json.loads((source / f"{analysis}.json").read_text())
     frozen["retraining"] = json.loads((source.parent / "retrained/summary.json").read_text())
     assert league["report"] == frozen
+    for name in ("refill", "blend"):
+        assert league[name] == json.loads((source.parent / name / "summary.json").read_text())
+    for seed, actor in zip(report["seeds"], league["horizons"], strict=True):
+        horizon = Challenger.load(source.parent / "refill/horizon" / f"seed-{seed}.pt")
+        assert actor == export_actor(horizon.agent)
     assert set(league["tapes"]) == set(frozen["scenarios"])
     for j, (scenario, paths) in enumerate(league["tapes"].items()):
         tape = synthetic_tape([12, frozen["test_seed"], j], 96, len(paths), 3, scenario)

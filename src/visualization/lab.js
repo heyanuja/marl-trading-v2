@@ -66,11 +66,11 @@ function createLab(ui, bundle) {
   const markets = Object.keys(tapes);
   const paths = markets.flatMap(market => tapes[market].map((_,index) => ({market,index})));
   const control = Experiment.standard(base);
-  const presets = {delay:{delay:1}, depth:{depth:25}, refill:{refill:25}, crossing:{crossing:false},
-    rule:{rule:true}, horizon:{delay:1,refill:25,horizon:true}};
+  const presets = {delay:{delay:1}, refill:{refill:25}, crossing:{crossing:false}, rule:{rule:true},
+    horizon:{delay:1,refill:25,horizon:true}, blend:{delay:1,refill:25,mix:"adaptive"}};
   const metrics = {net:"Net return", drawdown:"Max drawdown", cost:"Trading costs"};
   const baselines = new Map(), cache = new Map();
-  const keyFor = s => Object.keys(control).map(key => Number(s[key])).join("/");
+  const keyFor = s => Object.keys(control).map(key => s[key]).join("/");
   const indexFor = (market, i) => paths.findIndex(p => p.market === market && p.index === i);
   let active, baseline, stop, results, completed = 0, selected = 0, seat = 6, fit = 0, metric = "net";
   let rows, usable = false;
@@ -85,7 +85,7 @@ function createLab(ui, bundle) {
     const n = Math.abs(v) * (metric === "cost" ? 1 : 100);
     const abs = metric === "cost" ? "$" : "";
     const sign = v < 0 ? "−" : v > 0 ? "+" : "";
-    if (n > 0 && n < .005) return (v < 0 ? ">−" : "<+") + abs + "0.01" + suffix;
+    if (n > 0 && n < .005) return n < .0005 ? "≈" + abs + "0.00" + suffix : sign + abs + fmt(n,3) + suffix;
     return sign + abs + fmt(n) + suffix;
   };
   const mean = (items, key) => Experiment.mean(items.map(row => row[key]));
@@ -135,6 +135,8 @@ function createLab(ui, bundle) {
     $("lab-dot").innerHTML = dot(colors[seat]);
     for (const b of $("lab-metric").children) b.setAttribute("aria-pressed", b.dataset.stat === metric);
     $("lab-measure").textContent = metrics[metric];
+    const compare = $("lab-compare");
+    compare.href = active.mix === "adaptive" ? "#liquidity?test=blend" : active.horizon ? "#liquidity" : "#research";
     $("lab-stat").textContent = "Mean change in " + metrics[metric].toLowerCase();
     $("lab-path-stat").textContent = metrics[metric];
     const table = names.map((_,i) => results.map(group => Experiment.difference(group,i,metric)));
@@ -166,7 +168,7 @@ function createLab(ui, bundle) {
       ? "Higher returns are better. "
       : metric === "drawdown" ? "Smaller peak-to-trough losses are better. " : "Lower costs are better. ") +
       (metric === "cost" ? "Costs include all fees, spread and impact." : "Changes are in percentage points (pp).") +
-      (active.rule || active.horizon ? " Seat seven replaces Regime PPO. All other traders can respond." : "");
+      (Experiment.replacement(active) ? " Only the seventh policy changes. All traders can respond." : "");
     $("lab-inspect").hidden = false;
     inspect();
   }
@@ -192,9 +194,7 @@ function createLab(ui, bundle) {
     $("lab-replay").href = DemoLinks.make("replay", {market, path:index+1, seed:seeds[fit],
       seat:seat+1, solo:true, view:metric === "drawdown" ? "drawdown" : "equity", ...active}, control);
     $("lab-replay").innerHTML = "Replay seed " + seeds[fit] + icon("arrow");
-    if (!$("lab").hidden && location.hash !== hash()) {
-      try { history.replaceState(null,"",hash()); } catch { /* Local files may restrict history. */ }
-    }
+    if (!$("lab").hidden) DemoLinks.replace(hash());
     chart();
   }
 
@@ -209,7 +209,7 @@ function createLab(ui, bundle) {
     const y = v => 12 + 157*(hi-v) / Math.max(1e-8,hi-lo);
     const color = colors[seat];
     const title = `${nameFor(seat)} · Seed ${seeds[fit]}`;
-    $("lab-legend").innerHTML = `<span>${title}</span><span>Control ${dollars(data[0].at(-1),0)}</span>
+    $("lab-legend").innerHTML = `<span>${title} · Equity</span><span>Control ${dollars(data[0].at(-1),0)}</span>
       <span style="--trader:${color}">Test ${dollars(data[1].at(-1),0)}</span>`;
     const svg = $("lab-lines");
     svg.setAttribute("aria-label", `${title}. Final equity in control ${dollars(data[0].at(-1))} and test ${dollars(data[1].at(-1))}`);
@@ -252,7 +252,7 @@ function createLab(ui, bundle) {
 
   function run(s) {
     stop?.();
-    if (!horizons) s.horizon = false;
+    if (!horizons) { s.horizon = false; s.mix = "none"; }
     active = s;
     baseline = Experiment.reference(base, s);
     const key = keyFor(s), baselineKey = keyFor(baseline);
@@ -267,9 +267,9 @@ function createLab(ui, bundle) {
     $("lab-seat").innerHTML = [6,0,1,2,3,4,5].map(i => `<option value="${i}">${nameFor(i)}</option>`).join("");
     $("lab-seat").value = seat;
     $("lab-dot").innerHTML = dot(colors[seat]);
-    const policy = active.rule || active.horizon;
+    const policy = Experiment.replacement(active);
     $("lab-control").textContent = policy
-      ? "Regime PPO · " + (baselineKey === keyFor(control) ? "Original market" : describe(baseline))
+      ? Experiment.trader(baseline) + " · " + (describe(baseline) === "Same as control" ? "Original market" : describe(baseline))
       : "Immediate fills · 100% depth · 2 bp fee · Full refill · Matching on";
     $("lab-change").textContent = policy ? nameFor(6) + " · Same market rules" : describe(active);
     if (cache.has(key)) {
@@ -387,9 +387,17 @@ function createLab(ui, bundle) {
     $("lab-fee").value = s.fee;
     $("lab-depth").value = s.depth;
     $("lab-slow").checked = s.refill === 25;
-    for (const name of ["delay","crossing","rule","horizon"]) $("lab-"+name).checked = !!s[name];
+    for (const name of ["delay","crossing","rule"]) $("lab-"+name).checked = !!s[name];
+    $("lab-policy").value = s.horizon ? "horizon" : s.mix === "none" ? "regime" : s.mix;
+    policyOptions();
     sliders();
   }
+  function policyOptions() {
+    const blended = Experiment.policy($("lab-policy").value).mix !== "none";
+    $("lab-rule").disabled = blended;
+    if (blended) $("lab-rule").checked = false;
+  }
+  $("lab-policy").onchange = policyOptions;
   $("lab-fee").oninput = $("lab-depth").oninput = sliders;
   $("lab-custom").onclick = () => { fill(active); $("lab-dialog").showModal(); };
   $("lab-close").onclick = () => $("lab-dialog").close();
@@ -398,7 +406,7 @@ function createLab(ui, bundle) {
     e.preventDefault();
     $("lab-dialog").close();
     run({delay:Number($("lab-delay").checked), fee:Number($("lab-fee").value), depth:Number($("lab-depth").value),
-      crossing:$("lab-crossing").checked, rule:$("lab-rule").checked, horizon:$("lab-horizon").checked,
+      crossing:$("lab-crossing").checked, rule:$("lab-rule").checked, ...Experiment.policy($("lab-policy").value),
       refill:$("lab-slow").checked ? 25 : 100});
   };
 

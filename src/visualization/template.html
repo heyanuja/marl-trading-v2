@@ -6,15 +6,11 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Explore a simulated market with trained PPO traders, inspect their orders, and compare strategies under different execution conditions.">
   <title>MARL Trading · Market replay</title>
-  <meta property="og:title" content="MARL Trading · Can you beat seven agents?">
-  <meta property="og:description" content="Trade a simulated $10,000 over 24 rounds, test market rules and see how trained agents respond.">
-  <meta property="og:image" content="https://heyanuja.github.io/marl-trading-v2/preview.png">
-  <meta property="og:type" content="website">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c4fb65'/%3E%3Cpath d='M4 23l8-14 4 9 8-9v14' fill='none' stroke='%230e1110' stroke-width='4'/%3E%3C/svg%3E">
+{{social.html}}  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c4fb65'/%3E%3Cpath d='M4 23l8-14 4 9 8-9v14' fill='none' stroke='%230e1110' stroke-width='4'/%3E%3C/svg%3E">
   <style>{{style.css}}
 {{league.css}}
-{{lab.css}}</style>
+{{lab.css}}
+{{liquidity.css}}</style>
 </head>
 <body>
   <header class="mast">
@@ -92,6 +88,7 @@
             <div id="beliefs" aria-label="Estimated market state"></div>
             <button id="belief-info" class="icon" data-icon="help" aria-label="Explain the state estimates"></button>
           </div>
+          <button id="blend-readout" hidden aria-label="Inspect the two policy commands"></button>
           <div id="refill-strip" hidden>
             <span title="Percentage of the full external quote available before orders arrive">Available depth</span>
             <div id="refill-assets"></div>
@@ -129,7 +126,13 @@
 
 {{challenge.html}}
 {{lab.html}}
+    <div id="study-tabs" class="study-tabs" hidden>
+      <a href="#research" data-study="base">Transfer test</a>
+      <a href="#liquidity" data-study="horizon">Liquidity study</a>
+      <a href="#liquidity?test=blend" data-study="blend">Policy blend</a>
+    </div>
 {{research.html}}
+{{liquidity.html}}
     <section id="benchmarks" aria-labelledby="benchmark-title" hidden>
       <div class="page-head"><div><h1 id="benchmark-title">Benchmarks</h1><p id="test-caption"></p></div>
         <label class="select-wrap scenario-select"><span data-icon="wave"></span><select id="test-scenario" aria-label="Benchmark scenario"></select></label>
@@ -198,6 +201,7 @@
           <p id="protocol"></p>
           <p class="league-only">Regime PPO trains against these frozen opponents for 240 updates. Simulated prices, trading costs, order delays and liquidity vary across batches. The challenger also penalizes downside. An adjustment for the inventory held before the order is used only to assign training credit.</p>
           <p class="horizon-only">Horizon PPO replaces Regime PPO in the same seat. It sums up to four predicted moves after the fill and trained with a mix of full and slow refills. In a slow market, each asset recovers a quarter of its missing outside depth at each step. Only external fills deplete that depth.</p>
+          <p class="horizon-only">The adaptive blend gives Horizon PPO a larger share of the command as trends become more likely relative to reversals. Both models see the same account. The alternative 50/50 blend holds their weights constant.</p>
           <p>PPO stands for proximal policy optimization. A clipped objective limits the incentive for a policy to move too far from the behavior used to collect its most recent trades.</p>
           <p>The PPO actors share parameters across assets within one policy. They have separate weights and optimizers across traders. Centralized critics can also see summaries of competing portfolios during training.</p>
           <p>The growth reward is 100 × log(new value / old value). The defensive policy subtracts a squared penalty on negative rewards. All agents report the same financial metrics. All replays use deterministic actions.</p>
@@ -214,7 +218,13 @@
         </article>
       </div>
     </section>
-    <footer><span>MARL Trading <span class="dim">/</span> <span id="build">v2</span></span><span>Simulated markets · Runs locally</span></footer>
+    <footer><span>MARL Trading <span class="dim">/</span> <span id="build">v2</span></span>
+      <span class="league-only footer-links">
+        <a href="https://github.com/heyanuja/marl-trading-v2" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a href="https://heyanuja.github.io/marl-trading-v2/tour.mp4" target="_blank" rel="noopener noreferrer">Watch tour ↗</a>
+        <a href="https://heyanuja.github.io/marl-trading-v2/demo.zip" download>Offline demo ↓</a>
+      </span>
+      <span>Simulated markets · Runs locally</span></footer>
   </main>
   <dialog id="drawer" aria-labelledby="settings-title">
     <form id="settings-form">
@@ -233,8 +243,11 @@
         <p class="note">Fill opposing orders together before routing the remaining flow to external liquidity.</p>
         <label class="field"><span>Slow liquidity refill</span><input type="checkbox" id="slow" role="switch"></label>
         <p class="note">Replenish 25% of missing outside depth each step.</p>
-        <label class="field horizon-only"><span>Use Horizon PPO in seat seven</span><input type="checkbox" id="horizon" role="switch"></label>
-        <p class="note horizon-only">Use a four-move forecast and training with partial refills. The dashed line holds the market rules fixed and restores Regime PPO.</p>
+        <label class="field horizon-only"><span>Seat seven</span><span class="select-wrap">
+            <select id="replay-policy"><option value="regime">Regime PPO</option><option value="horizon">Horizon PPO</option>
+              <option value="adaptive">Adaptive blend</option><option value="equal">50/50 blend</option></select>
+          </span></label>
+        <p class="note horizon-only" id="policy-note"></p>
         <label class="field"><span>Use fixed rule for seat 7</span><input type="checkbox" id="rule" role="switch"></label>
         <p class="note">Remove the learned adjustment while keeping the filter and the order threshold.</p>
       </div>
@@ -269,6 +282,7 @@
   <script>{{match.js}}</script>
   <script>{{challenge.js}}</script>
   <script>{{research.js}}</script>
+  <script>{{liquidity.js}}</script>
   <script>{{app.js}}</script>
 </body>
 </html>

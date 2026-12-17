@@ -91,7 +91,10 @@ const Engine = (() => {
   // Only committed quotes enter this object. No future path is held by the session.
   function session(first, steps, models, cfg, options = {}) {
     const {challenger, delay = 0, crossing = !!challenger, guest = false, warmup = [], rule = false} = options;
-    const {refill = 1, horizon = false} = options;
+    const {refill = 1, horizon = false, mix = "none", partner} = options;
+    if (mix !== "none" && (!challenger || !partner || horizon || rule || !["adaptive","equal"].includes(mix))) {
+      throw new Error("Choose both fitted policies for a blend");
+    }
     if (!(refill > 0 && refill <= 1) || (refill !== 1 && !cfg.shared)) {
       throw new Error("Partial refill requires shared liquidity and a fraction in (0,1]");
     }
@@ -143,10 +146,24 @@ const Engine = (() => {
       const filtered = last.map(x => f32(x * coefficient));
       const band = Math.min(.80, .10 + .40 * beliefs[1] + .015 * fixed);
       const prior = challenger ? filtered.map(x => gate(Math.tanh(x * challenger.prior), band)) : zeros();
+      let mixture;
       if (challenger) {
         const local = obs(before[6]).map((row, j) =>
           row.concat([...beliefs, delay, pending.actions[6][j], filtered[j]].map(f32)));
-        actions.push(rule ? prior : act(challenger, local).map(x => gate(x, band)));
+        if (mix === "none") {
+          actions.push(rule ? prior : act(challenger, local).map(x => gate(x, band)));
+        } else {
+          const future = horizonForecast(beliefs, delay, steps-t);
+          const longer = local.map((row,j) => row.slice(0,-1).concat(f32(future * last[j])));
+          const weight = mix === "equal" ? .5 : beliefs[2] / (beliefs[0] + beliefs[2]);
+          const short = act(challenger,local), long = act(partner,longer);
+          mixture = {weight, short, long};
+          // Combine bounded commands first, then apply the shared threshold once.
+          actions.push(short.map((x,j) => {
+            const command = (1-weight)*x + weight*long[j];
+            return gate(mix === "equal" ? f32(command) : command,band);
+          }));
+        }
       }
       if (guest) {
         if (!user || user.length !== n || !user.every(x => Number.isFinite(x) && Math.abs(x) <= 1)) {
@@ -154,7 +171,7 @@ const Engine = (() => {
         }
         actions.push(user.slice());
       }
-      return {actions, forecast, filtered, prior, t, beliefs, band};
+      return {actions, forecast, filtered, prior, t, beliefs, band, mixture};
     }
 
     function advance(depth, reveal, user) {
@@ -198,6 +215,7 @@ const Engine = (() => {
       if (delay) pending = submitted;
       observe(p, next);
       const frame = {t:t + 1, prices:next, accounts, capacity, available, beliefs, band:executed.band};
+      if (executed.mixture) frame.mixture = executed.mixture;
       if (refill < 1) {
         // On the shared book, every account observes the same external usage.
         available = available.map((a,j) => {

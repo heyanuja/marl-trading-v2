@@ -72,7 +72,7 @@ def build_demo(runs, report, output, *, league=None, refill=None):
             raise ValueError("Checkpoint update count differs from the benchmark")
         data["league"] = league_data(challengers, study)
         if refill is not None:
-            horizons, comparison = refill
+            horizons, comparison, blend = refill
             if comparison["seeds"] != study["seeds"] or comparison["seeds"] != [
                 run.config.seed for run in horizons
             ]:
@@ -86,6 +86,9 @@ def build_demo(runs, report, output, *, league=None, refill=None):
                 raise ValueError("Unexpected Horizon PPO checkpoint")
             data["league"]["horizons"] = [export_actor(run.agent) for run in horizons]
             data["league"]["refill"] = comparison
+            if blend["seeds"] != study["seeds"] or blend["test_seed"] == comparison["test_seed"]:
+                raise ValueError("The blend evaluation requires matched models and a separate path stream")
+            data["league"]["blend"] = blend
     html = (HERE / "template.html").read_text(encoding="utf-8")
     for filename in (
         "style.css",
@@ -93,9 +96,13 @@ def build_demo(runs, report, output, *, league=None, refill=None):
         "app.js",
         "links.js",
         "experiment.js",
+        "social.html",
         "lab.html",
         "lab.js",
         "lab.css",
+        "liquidity.html",
+        "liquidity.js",
+        "liquidity.css",
         "match.js",
         "auction.js",
         "challenge.html",
@@ -136,9 +143,14 @@ def release(output):
     study = frozen_study()
     runs = [Challenger.load(EXAMPLES / "challenger" / f"seed-{s}.pt") for s in study["seeds"]]
     comparison = json.loads((EXAMPLES / "refill/summary.json").read_text())
+    blend = json.loads((EXAMPLES / "blend/summary.json").read_text())
     horizons = [Challenger.load(EXAMPLES / "refill/horizon" / f"seed-{s}.pt") for s in study["seeds"]]
     build_demo(
-        [run.reference for run in runs], baseline, output, league=(runs, study), refill=(horizons, comparison)
+        [run.reference for run in runs],
+        baseline,
+        output,
+        league=(runs, study),
+        refill=(horizons, comparison, blend),
     )
 
 

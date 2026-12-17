@@ -1,0 +1,78 @@
+/* The full experiments use a different sample from the interactive Lab. */
+.study-tabs { display: flex; align-items: center; gap: 26px; border-bottom: 1px solid var(--faint); }
+.study-tabs a { font-size: 13px; color: var(--muted); padding: 18px 1px 13px; border-bottom: 2px solid transparent; }
+.study-tabs a:hover, .study-tabs a[aria-current] { color: var(--lime); border-bottom-color: var(--lime); }
+.study-layout, .evidence-pair { display: grid; grid-template-columns: 1.55fr 1fr; gap: var(--gap); }
+.compare-matrix .panel-head { flex-wrap: wrap; padding-block: 17px; }
+#liquidity-matrix {
+  display: grid; grid-template-columns: auto 1fr 1fr; gap: 10px;
+  margin: 0 var(--pad); align-items: stretch;
+}
+#liquidity-matrix > span { color: var(--muted); align-self: center; font-size: 13px; }
+#liquidity-matrix > span:nth-child(-n+3) { text-align: center; }
+#liquidity-matrix button {
+  min-height: 102px; border: 1px solid #31373d; background: #1a1e23; border-radius: 11px;
+  flex-direction: column; gap: 6px;
+}
+#liquidity-matrix button:hover { border-color: #78818b; }
+#liquidity-matrix button[aria-pressed=true] { border-color: var(--lime); background: #c0f76b08; }
+#liquidity-matrix strong { font-size: clamp(22px,2.1vw,30px); letter-spacing: -.035em; font-weight: 550; }
+#liquidity-matrix small { font: 12px var(--mono); color: #adb3be; }
+#liquidity-scale { margin: 16px var(--pad) 20px; }
+.study-result { padding: var(--pad); background: radial-gradient(ellipse 90% 50% at 0 0,#35492a4a,transparent),var(--panel); }
+#liquidity-result h2 { font-size: clamp(24px,2.1vw,31px); letter-spacing: -.035em; line-height: 1.2; margin: 16px 0 10px; }
+#liquidity-result p { color: var(--ink); }
+#liquidity-interval { margin-top: 7px; }
+.study-result .field { margin: 20px 0 12px; border-top: 1px solid var(--line); padding-top: 19px; gap: 10px; flex-wrap: wrap; }
+#liquidity-opponent { field-sizing: content; }
+.evidence-pair { margin-top: var(--gap); grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.evidence-pair .note, .study-policy-table .note { padding: 15px var(--pad) 19px; }
+.breakdown { margin: 0 var(--pad); }
+.breakdown > div { display: grid; align-items: center; grid-template-columns: 120px 1fr 92px; height: 35px; gap: 10px; font-size: 13px; }
+.breakdown > div > span:last-child { font: 12px var(--mono); text-align: right; }
+.study-policy-table { margin-top: var(--gap); overflow: hidden; }
+#liquidity-table td { text-align: right; padding-block: 13px; }
+#liquidity-table td:first-child { text-align: left; font: 500 13px var(--sans); }
+#liquidity-table .study-primary td { background: #1b221b; color: var(--lime); }
+#liquidity-table .study-rival td { background: #1c212a; color: #dce7ff; }
+@media (max-width: 1010px) {
+  .study-layout { grid-template-columns: minmax(0,1.35fr) minmax(330px,1fr); }
+  #liquidity-matrix > span { font-size: 12px; }
+  .breakdown > div { grid-template-columns: 102px 1fr 78px; gap: 7px; font-size: 12px; }
+  .breakdown > div > span:last-child { font-size: 11px; }
+  .study-result .field { font-size: 13px; }
+  #liquidity-matrix small { font-size: 11px; }
+}
+@media (max-width: 875px) {
+  .study-layout, .evidence-pair { grid-template-columns: 100%; }
+  #liquidity .page-head { flex-wrap: wrap; }
+  #liquidity-matrix button { min-height: 90px; }
+  #liquidity-table :is(td,th):first-child { position: sticky; left: 0; background: var(--panel); border-right: 1px solid var(--line); }
+}
+@media (max-width: 600px) {
+  .study-tabs { justify-content: space-between; gap: 6px; }
+  .study-tabs a { font-size: 12px; padding: 13px 0 10px; }
+  #liquidity .page-head { padding: 19px 0 16px; gap: 12px; }
+  #liquidity-matrix { gap: 7px; }
+  #liquidity-matrix button { min-height: 76px; }
+  #liquidity-matrix strong { font-size: 17px; }
+  #liquidity-matrix small { font-size: 10px; letter-spacing: -.04em; }
+  .compare-matrix .panel-head { gap: 12px; }
+  #liquidity-metric { width: 100%; }
+  #liquidity-metric button { flex: 1; }
+  .study-result .field { margin-top: 15px; padding-top: 14px; }
+  .evidence-pair .panel-head, .study-policy-table .panel-head { flex-wrap: wrap; padding-block: 13px; gap: 6px; }
+  #liquidity .sub { font-size: 12px; }
+  .breakdown > div { grid-template-columns: 90px minmax(0,1fr) 75px; }
+  #liquidity-table :is(td,th) { padding: 11px 10px; }
+}
+@media (max-width: 390px) {
+  .study-tabs a { font-size: 11px; }
+  #liquidity-matrix { gap: 6px; margin-inline: 10px; grid-template-columns: 57px 1fr 1fr; }
+  #liquidity-matrix > span { font-size: 11px; }
+  #liquidity-matrix strong { font-size: 15px; }
+  #liquidity-matrix small { font-size: 9px; }
+  .study-result .field > .select-wrap { width: 100%; }
+  .breakdown > div { grid-template-columns: 87px minmax(0,1fr) 67px; }
+  .breakdown > div > span:last-child { font-size: 10px; }
+}

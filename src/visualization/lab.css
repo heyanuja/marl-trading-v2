@@ -49,6 +49,13 @@ body:not(.has-horizon) .horizon-only { display: none !important; }
 .lab-cell[aria-pressed=true] { outline: 2px solid #f9fbff; outline-offset: 1px; font-weight: bold; }
 .lab-cell:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .lab-cell:enabled:hover { filter: brightness(1.22); }
+@media (forced-colors: active), (prefers-contrast: more) {
+  .lab-cell { flex-direction: column; gap: 0; }
+  .lab-cell.up::before { content: "✓"; }
+  .lab-cell.down::before { content: "×"; }
+  .lab-cell.flat::before { content: "="; }
+  .lab-cell[aria-pressed=true] { outline: 2px solid Highlight; }
+}
 .lab-key { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 15px; color: var(--muted); font-size: 12px; }
 #lab-readout b { padding-left: 7px; font: 12px var(--mono); }
 .lab-gradient { gap: 8px; }
