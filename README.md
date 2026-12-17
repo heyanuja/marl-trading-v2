@@ -1,18 +1,21 @@
-# MARL Trading · v2.1
+# MARL Trading · v2.2
 
 **Can a trading agent still use a price signal when its order has to wait?**
 
-Seven traders compete for liquidity in a simulated market. Play against them, follow an order from proposal to fill, or examine how the same policy behaves on historical industry returns.
+Train trading agents, play against them and test how execution changes their returns. Seven traders share one simulated market. Every order competes for limited liquidity.
 
-**[Play the demo ↗](https://heyanuja.github.io/marl-trading-v2/#challenge)** · [Watch the 39-second tour](docs/walkthrough.mp4) · [Research brief](output/pdf/when-orders-wait.pdf) · [Study](docs/transfer.md) · [Notebook](notebooks/transfer.ipynb)
+**[Play the demo ↗](https://heyanuja.github.io/marl-trading-v2/#challenge?market=ACDC1000)** · [Watch the 39-second tour](docs/walkthrough.mp4) · [Research brief](output/pdf/when-orders-wait.pdf) · [Study](docs/transfer.md) · [Notebook](notebooks/transfer.ipynb)
 
-[![Trading challenge at round twelve, with the price history, order choices, fills and eight ranked accounts.](docs/trading-challenge.png)](https://heyanuja.github.io/marl-trading-v2/#challenge)
+[![Trading challenge at round twelve, with the price history, order choices, fills and eight ranked accounts.](docs/trading-challenge.png)](https://heyanuja.github.io/marl-trading-v2/#challenge?market=ACDC1000)
 
 ## Try it
 
-- **[Challenge](https://heyanuja.github.io/marl-trading-v2/#challenge)** · Trade $10,000 against seven agents for 24 rounds. At the close, replay your orders with a one-round delay.
-- **[Replay](https://heyanuja.github.io/marl-trading-v2/#replay)** · Pick a trader and open **Order flow** to see who filled each side of a trade.
-- **[Research](https://heyanuja.github.io/marl-trading-v2/#research)** · Switch from simulated prices to historical returns. See where the advantage disappears.
+- **[Challenge](https://heyanuja.github.io/marl-trading-v2/#challenge?market=ACDC1000)** · Trade $10,000 for 24 rounds. Send a friend your run and compare scores on the same market.
+- **[Lab](https://heyanuja.github.io/marl-trading-v2/#lab?market=reversal&path=3&delay=1)** · Delay every order by one step. Pick a tile to see how each trained agent handled that price path.
+- **[Replay](https://heyanuja.github.io/marl-trading-v2/#replay?market=reversal&path=4&delay=1&step=42&view=flow)** · Follow a trade through the auction. Select a buyer or seller to inspect the fill.
+- **[Research](https://heyanuja.github.io/marl-trading-v2/#research?sample=historical)** · Switch between simulated and historical returns to see where the advantage disappears.
+
+The Lab reuses 60 example paths and averages five training seeds per path. You can download all 2,100 paired outcomes as CSV. The challenge uses a separate market generator.
 
 Everything runs in your browser. For offline use, [download the raw HTML](https://github.com/heyanuja/marl-trading-v2/raw/refs/heads/main/demo.html) and open it locally.
 
@@ -33,7 +36,7 @@ Each return is the mean change in account value after costs over one episode. Th
 
 **Where did the lead go?** The largest synthetic gain came in reversals. The fixed forecast alone also did well there. On [historical industry returns](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_5_ind_port.html), the delayed challenger held 83.8% cash on average. It had smaller drawdowns than buy-and-hold but missed much of the market’s rise. The [study](docs/transfer.md) breaks the return gap into exposure, timing, asset selection and trading costs.
 
-[![Order flow through the matching auction. Opposing orders trade at mid and the unmatched amount goes to the outside market.](docs/order-flow.png)](https://heyanuja.github.io/marl-trading-v2/#replay)
+[![Order flow through the matching auction. Opposing orders trade at mid and the unmatched amount goes to the outside market.](docs/order-flow.png)](https://heyanuja.github.io/marl-trading-v2/#replay?market=reversal&path=4&delay=1&step=42&view=flow)
 
 ## Reproduce the results
 
@@ -94,13 +97,14 @@ python -m pytest -q
 ruff check src tests train.py challenger.py
 ruff format --check src tests train.py challenger.py
 node tests/game.cjs demo.html
+node tests/lab.cjs demo.html
 ```
 
-Node enables Python-to-browser parity tests and the standalone auction checks. If Playwright and Chrome are available, `node tests/browser.cjs demo.html` exercises playback, the challenge, counterfactuals, mobile layouts, research controls and CSV exports. For Jupyter, use [requirements-notebook.txt](requirements-notebook.txt). With [ReportLab](requirements-report.txt) available, `python -m src.visualization.report runs/paper-copy.pdf` renders the brief from the frozen study files.
+Node enables Python-to-browser parity tests and the standalone auction checks. If Playwright and Chrome are available, `node tests/browser.cjs demo.html` exercises playback, the challenge, counterfactuals, mobile layouts, research controls and CSV exports. `node tests/explore.cjs demo.html` verifies Lab results, replay links, shared scores and the single-threaded fallback. For Jupyter, use [requirements-notebook.txt](requirements-notebook.txt). With [ReportLab](requirements-report.txt) available, `python -m src.visualization.report runs/paper-copy.pdf` renders the brief from the frozen study files.
 
 | Area | Implementation or evidence |
 | --- | --- |
 | Simulator | [Price and depth paths](src/environment/market.py) · [Auction](src/environment/crossing.py) · [Portfolio accounting](src/environment/trading_env.py) |
 | Learning | [Forecast](src/agents/regime.py) · [Actor and critic](src/agents/models.py) · [Training](src/league.py) |
 | Evaluation | [Plan](docs/challenger-protocol.md) · [Model selection](docs/model-selection.md) · [Results](examples/challenger/summary.json) · [Retraining controls](docs/retraining-protocol.md) |
-| Browser | [Offline builder](src/visualization/visualize.py) · [Policy inference](src/visualization/engine.js) · [Challenge](src/visualization/match.js) · [Research view](src/visualization/research.js) |
+| Browser | [Offline builder](src/visualization/visualize.py) · [Policy inference](src/visualization/engine.js) · [Challenge](src/visualization/match.js) · [Paired experiments](src/visualization/experiment.js) · [Research view](src/visualization/research.js) |
