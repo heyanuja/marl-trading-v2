@@ -2,7 +2,9 @@
 
 import argparse
 import json
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -34,21 +36,37 @@ def load_conditions(directory):
     return load_runs(directory, arms=CONDITIONS, configure=configuration)
 
 
-def play(populations, tape, delay, refill):
+@dataclass(frozen=True)
+class Design:
+    arms: tuple[str, ...]
+    namespace: int
+    seed: int
+    run_trials: Callable
+
+
+def refill_trials(fits, tape, delay, refill):
+    trials = {key: simulate(fits[key], tape, delay, refill=refill) for key in (*CONDITIONS, "regime")}
+    trials["fixed"] = simulate(fits["regime"], tape, delay, fixed_rule=True, refill=refill)
+    trials["long_fixed"] = simulate(fits["horizon"], tape, delay, fixed_rule=True, refill=refill)
+    trials["hold"] = trials["regime"]
+    return trials
+
+
+REFILL = Design(ARMS, 17, TEST_SEED, refill_trials)
+
+
+def play(populations, tape, delay, refill, design=REFILL):
     """One auction per policy, except the passive account in the original market."""
     result = []
     for fits in populations:
-        trials = {key: simulate(fits[key], tape, delay, refill=refill) for key in (*CONDITIONS, "regime")}
-        trials["fixed"] = simulate(fits["regime"], tape, delay, fixed_rule=True, refill=refill)
-        trials["long_fixed"] = simulate(fits["horizon"], tape, delay, fixed_rule=True, refill=refill)
-        trials["hold"] = trials["regime"]
+        trials = design.run_trials(fits, tape, delay, refill)
         result.append(
             np.stack(
                 [
                     np.column_stack(
                         [trials[key][metric][:, 5 if key == "hold" else REGIME] for metric in METRICS]
                     )
-                    for key in ARMS
+                    for key in design.arms
                 ],
                 axis=1,
             )
@@ -57,73 +75,81 @@ def play(populations, tape, delay, refill):
 
 
 def estimate(data, indices):
-    """Pair each policy with Horizon PPO on the same fit, path, timing and depth quotes."""
+    """Pair each policy with the first policy on the same fit, path, timing and depth quotes."""
     net = data[..., 0]
     score = net - 0.2 * data[..., 1]
     gaps = np.concatenate([v[..., [0]] - v for v in (net, score)], axis=-1)
     return data.mean(axis=1), resample(gaps, indices)
 
 
-def summarize(strata):
+def summarize(strata, arms=ARMS):
     seeds = np.mean([x[0] for x in strata], axis=0)
     draws = np.mean([x[1] for x in strata], axis=0)
     bounds = np.quantile(draws, [0.025, 0.975], axis=0).T
     table = {}
-    for k, key in enumerate(ARMS):
+    for k, key in enumerate(arms):
         values = seeds[:, k]
         row = dict(zip(METRICS, values.mean(axis=0).tolist(), strict=True))
         row["seed_returns"] = values[:, 0].tolist()
         row["score"] = row["return"] - 0.2 * row["drawdown"]
+        row["seed_scores"] = (values[:, 0] - 0.2 * values[:, 1]).tolist()
         if k:
             diff = seeds[:, 0] - values
             row["gap"] = float(diff[:, 0].mean())
             row["gap_ci"] = bounds[k].tolist()
             row["seed_gaps"] = diff[:, 0].tolist()
             row["score_gap"] = float((diff[:, 0] - 0.2 * diff[:, 1]).mean())
-            row["score_gap_ci"] = bounds[len(ARMS) + k].tolist()
+            row["score_gap_ci"] = bounds[len(arms) + k].tolist()
         table[key] = row
     return table
 
 
-def evaluate(populations, paths, draws, delay, refill, trials=None, log=print):
+def evaluate(populations, paths, draws, delay, refill, trials=None, log=print, *, design=REFILL):
     if paths < 2 or draws < 1:
         raise ValueError("Use at least two paths and a positive number of bootstrap draws")
     steps = populations[0]["regime"].config.steps
     subsets, strata = {}, []
     for j, name in enumerate(SCENARIOS):
         log(f"Testing {TIMINGS[delay]} · refill {refill:.0%} · {name}")
-        stream = [17, TEST_SEED, j]
+        stream = [design.namespace, design.seed, j]
         tape = synthetic_tape(stream, steps, paths, 3, name)
-        data = play(populations, tape, delay, refill)
+        data = play(populations, tape, delay, refill, design)
         if name == "shock":
             upward = synthetic_tape(stream, steps, paths, 3, name, event="rally")
             np.testing.assert_array_equal(tape.depth, upward.depth)
-            data = (data + play(populations, upward, delay, refill)) / 2
+            data = (data + play(populations, upward, delay, refill, design)) / 2
         if trials is not None:
             trials[name] = data
-        sample = estimate(data, bootstrap_indices(paths, draws, [18, TEST_SEED, j]))
-        subsets[name] = summarize([sample])
+        sample = estimate(data, bootstrap_indices(paths, draws, [design.namespace + 1, design.seed, j]))
+        subsets[name] = summarize([sample], design.arms)
         strata.append(sample)
-    return {"overall": summarize(strata), "scenarios": subsets}
+    return {"overall": summarize(strata, design.arms), "scenarios": subsets}
 
 
 def evaluate_condition(job):
-    directory, paths, draws, delay, speed, archives = job
+    directory, paths, draws, delay, speed, archives, design = job
     torch.set_num_threads(1)
     populations = load_conditions(directory)
     trials = {} if archives else None
     stats = evaluate(
-        populations, paths, draws, delay, SPEEDS[speed], trials, log=lambda s: print(s, flush=True)
+        populations,
+        paths,
+        draws,
+        delay,
+        SPEEDS[speed],
+        trials,
+        log=lambda s: print(s, flush=True),
+        design=design,
     )
     if archives:
         with (archives / f"{TIMINGS[delay]}-{speed}.npz").open("xb") as handle:
-            np.savez_compressed(handle, seeds=SEEDS, arms=ARMS, metrics=METRICS, **trials)
+            np.savez_compressed(handle, seeds=SEEDS, arms=design.arms, metrics=METRICS, **trials)
     return stats
 
 
-def report(directory, paths, jobs, archives=None, draws=DRAWS):
+def report(directory, paths, jobs, archives=None, draws=DRAWS, *, design=REFILL):
     settings = [(delay, speed) for delay in range(2) for speed in SPEEDS]
-    tasks = [(directory, paths, draws, delay, speed, archives) for delay, speed in settings]
+    tasks = [(directory, paths, draws, delay, speed, archives, design) for delay, speed in settings]
     if jobs > 1:
         with ProcessPoolExecutor(max_workers=min(jobs, len(tasks))) as executor:
             tables = list(executor.map(evaluate_condition, tasks))
@@ -135,7 +161,7 @@ def report(directory, paths, jobs, archives=None, draws=DRAWS):
         steps=96,
         paths=paths,
         resamples=draws,
-        test_seed=TEST_SEED,
+        test_seed=design.seed,
         refill=SPEEDS,
         timing={},
         primary="delayed/slow",

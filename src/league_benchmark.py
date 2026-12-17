@@ -17,7 +17,18 @@ TIMINGS = ("immediate", "delayed")
 DRAWS = 2_000
 
 
-def simulate(run, tape, delay, *, crossing=True, fixed_rule=False, config=STANDARD, record=None, refill=1.0):
+def simulate(
+    run,
+    tape,
+    delay,
+    *,
+    crossing=True,
+    fixed_rule=False,
+    config=STANDARD,
+    record=None,
+    refill=1.0,
+    mixture=None,
+):
     """Evaluate one population on all paths. Figures use realized amounts after costs."""
     match = Match(
         tape,
@@ -33,11 +44,15 @@ def simulate(run, tape, delay, *, crossing=True, fixed_rule=False, config=STANDA
     drawdown, turnover, cost, cash, traded, matched, idle = (np.zeros_like(peak) for _ in range(7))
     for _ in range(tape.steps):
         local = match.inputs()
-        command = (
-            np.tanh(run.config.ppo.prior_scale * local[..., -1])
-            if fixed_rule
-            else run.agent.act(torch.from_numpy(local)).numpy()
-        )
+        if mixture is not None:
+            if fixed_rule or match.horizon != 1 or match.signal != "regime":
+                raise ValueError("A policy mixture must start with the single-move Regime PPO")
+            forecast = match.filter.cumulative_forecast(delay, 4, tape.steps - book.t)
+            command = mixture(local, forecast, match.filter.probabilities)
+        elif fixed_rule:
+            command = np.tanh(run.config.ppo.prior_scale * local[..., -1])
+        else:
+            command = run.agent.act(torch.from_numpy(local)).numpy()
         old_mid = book.mid
         _, info = match.advance(run.reference.agents, command)
         if record is not None:

@@ -1,6 +1,8 @@
 demo.html linguist-generated=true -diff
 examples/**/*.pt binary
 examples/retrained/summary.json linguist-generated=true
+examples/refill/summary.json linguist-generated=true
+examples/blend/summary.json linguist-generated=true
 examples/challenger/attribution.json linguist-generated=true
 examples/challenger/sensitivity.json linguist-generated=true
 examples/challenger/summary.json linguist-generated=true
