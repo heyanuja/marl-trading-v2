@@ -533,3 +533,17 @@
   .expanded nav { gap: 2px; }
   .expanded nav a { font-size: 11px; }
 }
+
+#refill-strip, #refill-assets { display: flex; align-items: center; gap: 17px; }
+#refill-strip { padding: 4px calc(var(--pad) - 6px) 4px var(--pad); border-top: 1px solid var(--faint); font-size: 12px; color: var(--muted); }
+#refill-assets { flex: 1; }
+#refill-assets button { flex: 1; font: 11px var(--mono); color: #d7dde4; height: 33px; }
+#refill-assets button:hover { color: var(--asset); }
+#refill-assets i { height: 5px; flex: 1; border-radius: 3px; background: linear-gradient(90deg,var(--asset) var(--depth),#31353b var(--depth)); }
+#drawer .field { gap: 10px; }
+#drawer [role="switch"] { flex-shrink: 0; }
+@media (max-width: 600px) {
+  #refill-strip > span { display: none; }
+  #refill-strip, #refill-assets { gap: 10px; }
+  #refill-assets button { gap: 5px; }
+}

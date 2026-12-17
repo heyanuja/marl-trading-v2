@@ -31,6 +31,14 @@ const Engine = (() => {
   const transition = [[.955,.020,.025], [.008,.984,.008], [.025,.020,.955]];
   const expected = (prob, values) => sum(prob.map((p, i) => p * values[i]));
   const delayedPhi = phi.map((p, i) => p * expected(transition[i], phi));
+  const projections = [phi, delayedPhi];
+  for (let k = 2; k <= 4; k++) {
+    projections.push(phi.map((p,i) => p * expected(transition[i], projections[k-1])));
+  }
+  function horizonForecast(beliefs, delay, remaining) {
+    const coefficients = projections.slice(delay, Math.min(remaining, delay+4));
+    return expected(beliefs, phi.map((_,i) => sum(coefficients.map(c => c[i]))));
+  }
   const gate = (action, band) => Math.sign(action) * Math.min(1, Math.max(0, Math.abs(action) - band) / (1 - band));
 
   function updateBeliefs(prior, prev, move, variance) {
@@ -83,7 +91,12 @@ const Engine = (() => {
   // Only committed quotes enter this object. No future path is held by the session.
   function session(first, steps, models, cfg, options = {}) {
     const {challenger, delay = 0, crossing = !!challenger, guest = false, warmup = [], rule = false} = options;
+    const {refill = 1, horizon = false} = options;
+    if (!(refill > 0 && refill <= 1) || (refill !== 1 && !cfg.shared)) {
+      throw new Error("Partial refill requires shared liquidity and a fraction in (0,1]");
+    }
     const n = first.length, count = 6 + Number(!!challenger) + Number(guest);
+    let available = times(n, () => 1);
     const start = cfg.initial_wealth, sleeve = start / (n + 1);
     const zeros = () => times(n, () => 0);
     const empty = () => ({
@@ -125,7 +138,8 @@ const Engine = (() => {
       const actions = models.map((model, i) => act(model, obs(before[i])));
       const signal = fast.map(x => f32(Math.tanh(f32(x))));
       actions.push(signal, signal.map(x => -x), forecast.map(x => f32(Math.tanh(2 * x))), zeros());
-      const coefficient = expected(beliefs, delay ? delayedPhi : phi);
+      const coefficient = horizon ? horizonForecast(beliefs, delay, steps-t)
+        : expected(beliefs, delay ? delayedPhi : phi);
       const filtered = last.map(x => f32(x * coefficient));
       const band = Math.min(.80, .10 + .40 * beliefs[1] + .015 * fixed);
       const prior = challenger ? filtered.map(x => gate(Math.tanh(x * challenger.prior), band)) : zeros();
@@ -146,7 +160,7 @@ const Engine = (() => {
     function advance(depth, reveal, user) {
       const {t, prices:p, accounts:before} = history.at(-1);
       if (t >= steps) throw new Error("Session ended");
-      const capacity = depth.map(x => x * start * cfg.depth);
+      const capacity = depth.map((x,j) => x * start * cfg.depth * available[j]);
       const submitted = decide(t, before, p, capacity, user);
       const executed = delay ? pending : submitted;
       const {actions, forecast, filtered, prior} = executed;
@@ -183,7 +197,14 @@ const Engine = (() => {
       });
       if (delay) pending = submitted;
       observe(p, next);
-      const frame = {t:t + 1, prices:next, accounts, capacity, beliefs, band:executed.band};
+      const frame = {t:t + 1, prices:next, accounts, capacity, available, beliefs, band:executed.band};
+      if (refill < 1) {
+        // On the shared book, every account observes the same external usage.
+        available = available.map((a,j) => {
+          const used = Math.max(accounts[0].buyUsage[j],accounts[0].sellUsage[j]);
+          return refill + (1-refill)*a*(1-used);
+        });
+      }
       history.push(frame);
       return frame;
     }

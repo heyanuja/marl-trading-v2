@@ -6,6 +6,7 @@
   const {config, seats:originalSeats, seeds} = report;
   let {tapes, events} = bundle, seats = originalSeats;
   document.body.classList.toggle("expanded", !!league);
+  document.body.classList.toggle("has-horizon", !!league?.horizons);
   const {steps, assets} = config;
   const base = config.market;
   const start = base.initial_wealth;
@@ -76,7 +77,7 @@
   $("model").innerHTML = seeds.map((n, i) => `<option value="${i}">Seed ${n}</option>`).join("");
   $("scrub").max = steps;
   const defaults = () => ({model:0, fee:base.fee_bps, depth:100, shared:true, shock:false,
-    expanded:!!league, delay:0, crossing:true, rule:false});
+    expanded:!!league, delay:0, crossing:true, rule:false, refill:100, horizon:false});
   const shockStep = Math.max(1, Math.round(steps * 0.6));
   let settings = defaults();
   let market = "rotation", path = 0, seat = league ? 6 : 0, step = steps, view = "equity", outcome = "crash";
@@ -85,12 +86,22 @@
   const account = () => last().accounts[seat];
   const marketName = () => scenarios[market][0];
 
+  const comparePolicy = () => settings.expanded && (settings.horizon || settings.rule);
+  const referenceName = () => comparePolicy() ? "Regime PPO in seat 7" : "Default settings";
+  function descriptionFor(i) {
+    if (i !== 6) return descriptions[i];
+    if (settings.rule) return settings.horizon ? "Trades the four-move forecast without a learned correction." :
+      "Acts on the filtered forecast alone. The learned correction is off.";
+    if (settings.horizon) return "Forecasts up to four moves after execution. Trained with both slow and full liquidity refill.";
+    return descriptions[i];
+  }
+
   function recalculate() {
     pause();
-    const {fee, depth, shared, model, shock, expanded, delay, crossing, rule} = settings;
+    const {fee, depth, shared, model, shock, expanded, delay, crossing, rule, horizon, refill} = settings;
     ({tapes, events} = expanded ? league : bundle);
     seats = expanded ? league.report.seats.slice() : originalSeats;
-    if (rule && expanded) seats[6] = "Filtered rule";
+    if (expanded) seats[6] = Experiment.trader(settings);
     if (seat >= seats.length) seat = 0;
     path %= tapes[market].length;
     $("timing").hidden = !expanded;
@@ -102,10 +113,16 @@
     const alternative = market === "shock" && outcome !== "crash";
     const prices = alternative ? events[outcome][path] : source.prices;
     const tape = Engine.stress({prices, depth:source.depth}, shockStep, shock ? 0.08 : 0);
-    const challenger = expanded ? league.actors[model] : null;
-    frames = Engine.simulate(tape, models[model], cfg, {challenger, delay, crossing:expanded && crossing, rule});
-    reference = alternative || shock || depth !== 100 || !shared || fee !== base.fee_bps || delay || (expanded && (!crossing || rule))
-      ? Engine.simulate(tapes[market][path], models[model], base, {challenger}) : null;
+    const challenger = expanded ? (horizon ? league.horizons : league.actors)[model] : null;
+    const options = {challenger, delay, crossing:expanded && crossing, rule, horizon, refill:refill/100};
+    frames = Engine.simulate(tape, models[model], cfg, options);
+    if (comparePolicy()) {
+      reference = Engine.simulate(tape, models[model], cfg,
+        {...options, challenger:league.actors[model], rule:false, horizon:false});
+    } else {
+      reference = alternative || shock || depth !== 100 || !shared || fee !== base.fee_bps || delay || refill < 100 || (expanded && !crossing)
+        ? Engine.simulate(tapes[market][path], models[model], base, {challenger}) : null;
+    }
     $("path-label").textContent = "Path " + pad(path + 1);
     $("scenario-caption").textContent = market === "shock"
       ? "Change the price jump while holding the other market shocks fixed." : scenarios[market][1];
@@ -117,7 +134,8 @@
       model > 0 && "Seed " + seeds[model],
       delay && "Orders fill one step later",
       expanded && !crossing && shared && "No internal matching",
-      expanded && rule && "Fixed rule in seat 7",
+      expanded && refill < 100 && "25% refill",
+      expanded && (rule || horizon) && seats[6] + " in seat 7",
       fee !== base.fee_bps && fee + " bp fee",
       depth !== 100 && depth + "% depth",
       !shared && "Separate books",
@@ -140,7 +158,7 @@
       name, color: colors[i], data: frames.map(f => view === "equity" ? f.accounts[i].nav : -f.accounts[i].dd),
     })).filter((_, i) => !solo || i === seat);
     if (reference) rows.push({
-      name: "Default settings", color: "#eff3fa", compare: true,
+      name: referenceName(), color: "#eff3fa", compare: true,
       data: reference.map(f => view === "equity" ? f.accounts[seat].nav : -f.accounts[seat].dd),
     });
     return rows;
@@ -289,7 +307,7 @@
     if (reference && !priceView) {
       const baseline = reference[step].accounts[seat];
       const difference = view === "equity" ? (a.nav - baseline.nav) / start : baseline.dd - a.dd;
-      $("comparison-label").innerHTML = `<i></i>Default settings <span class="${tone(difference)}">${signed(difference," pp")} vs. default</span>`;
+      $("comparison-label").innerHTML = `<i></i>${referenceName()} <span class="${tone(difference)}">${signed(difference," pp")} vs. ${comparePolicy() ? "control" : "default"}</span>`;
     }
     $("main-value").classList.toggle("price-labels", priceView);
     if (priceView) {
@@ -320,7 +338,7 @@
     $("ranks").innerHTML = order.map(({i, v}, idx) => {
       const value = field === "nav" ? v / start - 1 : -v;
       const label = field === "nav" ? signed(value) : field === "cost" ? dollars(v) : pct(value);
-      return `<button class="rank" data-seat="${i}" style="--color:${colors[i]}" aria-pressed="${seat === i}" title="${i === 6 && settings.rule ? "Filtered forecast with no learned correction" : descriptions[i]}">
+      return `<button class="rank" data-seat="${i}" style="--color:${colors[i]}" aria-pressed="${seat === i}" title="${descriptionFor(i)}">
         <span class="rank-num">${idx + 1}</span>${emblem(i)}<span class="trader-name">${seats[i]}</span>
         ${spark(i)}<span class="rank-return ${field === "nav" ? tone(value) : ""}">${label}</span></button>`;
     }).join("");
@@ -343,7 +361,7 @@
       <div class="allocation">${mix}</div><div class="holdings">${holdings}</div>
       <div class="stats"><div>Max drawdown<b>${pct(-a.maxDD)}</b></div><div>Costs<b>${dollars(a.cost)}</b></div>
       <div>Fill rate<b>${a.wanted ? pct(a.filled / a.wanted,1) : "—"}</b></div></div>
-      <p class="description">${seat === 6 && settings.rule ? "Acts on the filtered forecast alone. The learned correction is off." : descriptions[seat]}</p>`;
+      <p class="description">${descriptionFor(seat)}</p>`;
   }
 
   function tradeRows(limit) {
@@ -425,7 +443,7 @@
       `<span class="belief${p === prominent ? " leading" : ""}" style="--color:${stateColors[j]}">
         ${regimeLabels[j]} <strong>${pct(p,0)}</strong>
         <i><b style="width:${pct(p)}"></b></i></span>`).join("");
-    $("focus-regime").innerHTML = icon("regime") + (settings.rule ? "Filtered rule" : "Regime PPO");
+    $("focus-regime").innerHTML = icon("regime") + seats[6];
   }
   $("focus-regime").onclick = () => { seat = 6; view = "equity"; render(); };
   $("info-close").onclick = () => $("model-info").close();
@@ -433,6 +451,7 @@
   $("regime").onclick = e => {
     if (e.target.closest("#focus-regime")) return;
     pause(); render();
+    $("info-title").textContent = "Reading the market";
     const t = decisionStep(), probs = frames[t].beliefs;
     const label = regimeLabels[probs.indexOf(Math.max(...probs))].toLowerCase();
     const trades = last().accounts[6].trades;
@@ -442,7 +461,7 @@
        <div class="table-scroll"><table><thead><tr><th>Asset</th><th>Forecast</th><th>Rule alone</th><th>Order</th></tr></thead>
        <tbody>${trades.map(f => `<tr><td>${assetNames[f.j]}</td><td>${signed(f.forecast/100)}</td><td>${command(f.prior)}</td>
          <td class="${tone(f.action)}">${command(f.action)}</td></tr>`).join("")}</tbody></table></div>
-       <p>The forecast is the estimated log return ${settings.delay ? "two steps ahead, after one step of waiting" : "on the next move"}.
+       <p>The forecast is the estimated log return ${settings.horizon ? "over up to four moves after the fill, ending at the last mark" : settings.delay ? "two steps ahead, after one step of waiting" : "on the next move"}.
        The rule and the policy both skip commands below ${pct(last().band,1)} of full strength, then rescale the rest. Orders are shown as a share of account value before cash and inventory checks.</p>`;
     $("explanation").innerHTML = `<div class="posterior">${probs.map((p,j) =>
       `<span>${dot(stateColors[j])}${regimeLabels[j]} <b>${pct(p,1)}</b></span>`).join("")}</div>
@@ -451,7 +470,34 @@
     $("model-info").showModal();
   };
 
+  function depthStrip() {
+    $("refill-strip").hidden = settings.refill === 100;
+    if (settings.refill === 100) return;
+    $("refill-assets").innerHTML = assetNames.map((name,j) => {
+      const a = last().available?.[j] ?? 1;
+      return `<button data-depth="${j}" style="--asset:${assetColors[j]};--depth:${pct(a)}"
+        aria-label="Open order flow for ${name}, ${pct(a,1)} of normal depth" title="Open ${name} order flow">
+        ${name.slice(-1)} <i></i> ${pct(a,0)}</button>`;
+    }).join("");
+  }
+  $("refill-assets").onclick = e => {
+    const button = e.target.closest("[data-depth]");
+    if (!button) return;
+    flowAsset = Number(button.dataset.depth);
+    view = "flow";
+    render();
+  };
+  $("refill-info").onclick = () => {
+    pause(); render();
+    $("info-title").textContent = "How liquidity recovers";
+    $("explanation").innerHTML = `<p>Each bar shows how much of the normal quote was available just before this step’s trades. Select an asset to inspect its fills.</p>
+      <p>When orders use up the outside market, the next quote starts at 25% of normal depth. If the market stays quiet, the quote recovers to 44%, then 58%. Each step restores a quarter of what’s missing.</p>
+      <p>Matching two traders inside the auction leaves outside depth untouched. The mid-price path stays fixed.</p>`;
+    $("model-info").showModal();
+  };
+
   function render() {
+    depthStrip();
     $("scrub").value = step;
     $("scrub").style.setProperty("--progress", pct(step / steps));
     $("counter").innerHTML = `<b>${pad(step)}</b> / ${steps}`;
@@ -534,12 +580,14 @@
     $("population").value = s.expanded ? "league" : "original";
     $("crossing").checked = s.crossing;
     $("rule").checked = s.rule;
+    $("slow").checked = s.refill < 100;
+    $("horizon").checked = s.horizon;
     optionsVisibility();
     sliders();
   }
   function optionsVisibility() {
     $("league-options").hidden = $("population").value !== "league";
-    $("crossing").disabled = !$("shared").checked;
+    $("crossing").disabled = $("slow").disabled = !$("shared").checked;
   }
   $("population").onchange = $("shared").onchange = optionsVisibility;
   $("timing").onclick = e => {
@@ -556,6 +604,8 @@
     if (expanded !== settings.expanded) { seat = expanded ? 6 : 0; path = 0; }
     settings = {expanded, delay:expanded ? settings.delay : 0, crossing:$("crossing").checked, rule:expanded && $("rule").checked,
       model: Number($("model").value), fee: Number($("fee").value), depth: Number($("depth").value),
+      horizon:expanded && !!league.horizons && $("horizon").checked,
+      refill:expanded && $("shared").checked && $("slow").checked ? 25 : 100,
       shared: $("shared").checked, shock: settings.shock};
     $("drawer").close();
     recalculate();
@@ -702,13 +752,14 @@
   function download() {
     let rows;
     if (page === "replay") {
-      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units","crossed","delay","decision_step","matched_book","fixed_seventh","population"]];
+      rows = [["scenario","event","path","seed","fee_bp","depth_pct","shared","shock","step","agent","nav","cash","asset","mid","close","action","requested","filled","cost","closing_units","crossed","delay","decision_step","matched_book","fixed_seventh","population","refill_pct","quote_available_pct","outside_depth","forecast_horizon"]];
       for (const frame of frames.slice(1)) frame.accounts.forEach((a, i) => {
         for (const trade of a.trades) rows.push([market, market === "shock" ? outcome : "", path + 1, seeds[settings.model], settings.fee, settings.depth, settings.shared,
           settings.shock, frame.t, seats[i], a.nav, a.cash, assetNames[trade.j], trade.price, frame.prices[trade.j], trade.action,
           trade.requested, trade.amount, trade.cost, a.units[trade.j],trade.crossed,settings.delay,
           trade.decided < 0 ? "" : trade.decided + 1,settings.expanded && settings.crossing && settings.shared,
-          settings.expanded && settings.rule,seats.length]);
+          settings.expanded && settings.rule,seats.length,settings.refill,frame.available[trade.j]*100,
+          frame.capacity[trade.j],settings.expanded ? (settings.horizon ? 4 : 1) : ""]);
       });
     } else if (page === "lab") {
       rows = lab.exportRows();
@@ -743,6 +794,8 @@
     settings = {...defaults(), ...execution(params,base), expanded, model:model(params,seeds),
       shared:flag(params,"shared",true), shock:flag(params,"shock",false)};
     if (!expanded) Object.assign(settings, {delay:0,rule:false,crossing:false});
+    if (!expanded || !settings.shared) settings.refill = 100;
+    if (!expanded || !league.horizons) settings.horizon = false;
     const source = expanded ? league : bundle;
     path = number(params,"path",1,source.tapes[market].length,1)-1;
     seat = number(params,"seat",1,expanded ? 7 : 6,expanded ? 7 : 1)-1;

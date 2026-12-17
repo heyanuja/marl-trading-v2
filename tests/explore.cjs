@@ -47,7 +47,7 @@ async function explore(browser, url) {
   await press('[data-stat="cost"]');
   assert.equal(await text("#lab-mean"),"$0.00");
   await page.selectOption("#lab-seat","6");
-  await press('[data-test="fee"]');
+  await press('[data-test="refill"]');
   await press("#lab-stop");
   assert.ok(await page.isDisabled("#export"));
   await press('[data-test="rule"]');
@@ -101,6 +101,20 @@ async function explore(browser, url) {
   assert.equal(await text("#main-value"),trades);
   assert.equal(await page.inputValue("#scrub"),"32");
 
+  await open("#lab?market=trend&path=3&delay=1&horizon=1&refill=25");
+  await done();
+  await page.waitForFunction(()=>document.querySelector("#lab-change").innerText.includes("Horizon PPO"));
+  assert.match(await text("#lab-control"),/25% refill/);
+  await press("#lab-replay");
+  await shown("#refill-strip");
+  assert.match(await text("#focus-label"),/Horizon PPO/);
+  assert.match(await text("#comparison-label"),/Regime PPO in seat 7/);
+  await press("#refill-info");
+  assert.match(await text("#explanation"),/outside depth/);
+  await press("#info-close");
+  await press('[data-depth="2"]');
+  await shown("#flow");
+  assert.match(await text("#focus-label"),/Asset C/);
   await open("#challenge?market=acdc1000");
   await shown("#ticket");
   const history = await text("#game-legend");

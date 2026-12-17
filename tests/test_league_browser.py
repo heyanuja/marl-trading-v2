@@ -91,3 +91,58 @@ def test_challenger_browser_parity(assets, delay, crossing, guest, rule):
             np.testing.assert_allclose(actual, info[target][0], atol=0.025, rtol=1e-6)
         costs = [sum(trade["cost"] for trade in a["trades"]) for a in accounts]
         np.testing.assert_allclose(costs, info["cost"][0], atol=0.0001)
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js required for engine comparison")
+@pytest.mark.parametrize(
+    "seed,delay,crossing,rule,refill",
+    [
+        (7, 1, True, False, 0.25),
+        (19, 0, False, False, 0.25),
+        (43, 1, False, True, 0.25),
+        (71, 0, True, True, 1.0),
+        (101, 1, True, False, 1.0),
+    ],
+)
+def test_four_move_policy_and_depth_recovery(seed, delay, crossing, rule, refill):
+    run = Challenger.load(ROOT / f"examples/refill/horizon/seed-{seed}.pt")
+    tape = synthetic_tape([17, 88, seed], 96, 1, 3, "shock")
+    cfg = replace(STANDARD, depth=0.12, fee_bps=7)
+    params = {
+        "models": [export_actor(a) for a in run.reference.agents],
+        "tape": export_tape(tape, 0),
+        "config": asdict(cfg),
+        "options": {
+            "challenger": export_actor(run.agent),
+            "delay": delay,
+            "crossing": crossing,
+            "rule": rule,
+            "horizon": True,
+            "refill": refill,
+        },
+    }
+    out = subprocess.run(
+        [NODE, "-e", JS],
+        input=json.dumps(params),
+        text=True,
+        capture_output=True,
+        check=True,
+        cwd=ROOT,
+        timeout=15,
+    )
+    frames = json.loads(out.stdout)
+    match = Match(tape, cfg, delay=delay, crossing=crossing, refill=refill, horizon=4)
+    for frame in frames[1:]:
+        np.testing.assert_allclose(frame["available"], match.book.available[0, 0], atol=2e-5)
+        np.testing.assert_allclose(frame["capacity"], match.book.depth[0, 0], atol=0.03)
+        local = match.inputs()
+        cmd = (
+            np.tanh(local[..., -1] * run.config.ppo.prior_scale)
+            if rule
+            else run.agent.act(torch.from_numpy(local)).numpy()
+        )
+        _, info = match.advance(run.reference.agents, cmd)
+        accounts = frame["accounts"]
+        np.testing.assert_allclose([a["nav"] for a in accounts], match.book.wealth[0], atol=0.03)
+        fills = [[trade["amount"] for trade in a["trades"]] for a in accounts]
+        np.testing.assert_allclose(fills, info["notional"][0], atol=0.03)

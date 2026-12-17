@@ -3,16 +3,19 @@
 const Experiment = (() => {
   "use strict";
   const engine = typeof module === "undefined" ? Engine : require("./engine.js");
-  const standard = base => ({delay:0, depth:100, fee:base.fee_bps, crossing:true, rule:false});
+  const standard = base => ({delay:0, depth:100, fee:base.fee_bps, crossing:true, rule:false, refill:100, horizon:false});
+  // To compare two policies, isolate the seat change by matching the book.
+  const reference = (base, s) => s.horizon || s.rule ? {...s,horizon:false,rule:false} : standard(base);
+  const trader = s => s.horizon ? (s.rule ? "4-move rule" : "Horizon PPO") : (s.rule ? "Filtered rule" : "Regime PPO");
   const mean = xs => xs.reduce((sum,x) => sum + x, 0) / xs.length;
 
   function replay(data, path, fit, settings) {
-    const {base, models, actors, tapes} = data;
+    const {base, models, actors, horizons, tapes} = data;
     const {market, index} = path;
-    const {delay, depth, fee, crossing, rule} = settings;
+    const {delay, depth, fee, crossing, rule, refill, horizon} = settings;
     const cfg = {...base, depth:base.depth * depth / 100, fee_bps:fee};
     return engine.simulate(tapes[market][index], models[fit], cfg,
-      {challenger:actors[fit], delay, crossing, rule});
+      {challenger:(horizon ? horizons : actors)[fit], delay, crossing, rule, horizon, refill:refill/100});
   }
 
   function summarize(frames) {
@@ -25,7 +28,7 @@ const Experiment = (() => {
   // Yield between fits so a single-threaded browser can still process input.
   function* pairs(data, path, settings, control) {
     const rows = [];
-    const baseline = standard(data.base);
+    const baseline = reference(data.base,settings);
     const identical = Object.keys(baseline).every(k => settings[k] === baseline[k]);
     for (let fit = 0; fit < data.models.length; ++fit) {
       const before = control?.[fit] || summarize(replay(data, path, fit, baseline));
@@ -43,21 +46,24 @@ const Experiment = (() => {
   }
 
   function csv(paths, results, settings, seeds, names, base) {
+    const c = reference(base,settings);
     const rows = [["market","path","seed","seat","control_trader","test_trader",
-      "control_fee_bp","test_fee_bp","test_depth_pct","test_delay_steps","test_matching","test_fixed_rule",
+      "control_fee_bp","test_fee_bp","control_depth_pct","test_depth_pct","control_delay_steps","test_delay_steps",
+      "control_matching","test_matching","control_refill_pct","test_refill_pct","test_fixed_rule","test_horizon",
       "control_net","test_net","net_change_pp","control_drawdown","test_drawdown","control_cost_usd",
       "test_cost_usd","control_turnover","test_turnover"]];
     paths.forEach(({market,index},i) => results[i].forEach(({before,after},fit) => {
       names.forEach((name,seat) => {
         const a = before[seat], b = after[seat];
-        rows.push([market,index+1,seeds[fit],seat+1,name,seat === 6 && settings.rule ? "Filtered rule" : name,
-          base.fee_bps,settings.fee,settings.depth,settings.delay,settings.crossing,settings.rule,
+        rows.push([market,index+1,seeds[fit],seat+1,name,seat === 6 ? trader(settings) : name,
+          c.fee,settings.fee,c.depth,settings.depth,c.delay,settings.delay,c.crossing,settings.crossing,
+          c.refill,settings.refill,settings.rule,settings.horizon ? 4 : 1,
           a.net,b.net,100*(b.net-a.net),a.drawdown,b.drawdown,a.cost,b.cost,a.turnover,b.turnover]);
       });
     }));
     return rows;
   }
-  return {standard, replay, summarize, pairs, difference, mean, csv};
+  return {standard, reference, trader, replay, summarize, pairs, difference, mean, csv};
 })();
 if (typeof module !== "undefined") module.exports = Experiment;
 

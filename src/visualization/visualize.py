@@ -62,7 +62,7 @@ def league_data(runs, report):
     }
 
 
-def build_demo(runs, report, output, *, league=None):
+def build_demo(runs, report, output, *, league=None, refill=None):
     data = demo_data(runs, report)
     if league is not None:
         challengers, study = league
@@ -71,6 +71,21 @@ def build_demo(runs, report, output, *, league=None):
         if any(len(run.history) != study["updates"] for run in challengers):
             raise ValueError("Checkpoint update count differs from the benchmark")
         data["league"] = league_data(challengers, study)
+        if refill is not None:
+            horizons, comparison = refill
+            if comparison["seeds"] != study["seeds"] or comparison["seeds"] != [
+                run.config.seed for run in horizons
+            ]:
+                raise ValueError("Match the training populations in the two studies")
+            if any(
+                len(run.history) != comparison["updates"]
+                or run.config.horizon != 4
+                or not run.config.mixed_refill
+                for run in horizons
+            ):
+                raise ValueError("Unexpected Horizon PPO checkpoint")
+            data["league"]["horizons"] = [export_actor(run.agent) for run in horizons]
+            data["league"]["refill"] = comparison
     html = (HERE / "template.html").read_text(encoding="utf-8")
     for filename in (
         "style.css",
@@ -120,7 +135,11 @@ def release(output):
     baseline = json.loads((EXAMPLES / "study/benchmark.json").read_text())
     study = frozen_study()
     runs = [Challenger.load(EXAMPLES / "challenger" / f"seed-{s}.pt") for s in study["seeds"]]
-    build_demo([run.reference for run in runs], baseline, output, league=(runs, study))
+    comparison = json.loads((EXAMPLES / "refill/summary.json").read_text())
+    horizons = [Challenger.load(EXAMPLES / "refill/horizon" / f"seed-{s}.pt") for s in study["seeds"]]
+    build_demo(
+        [run.reference for run in runs], baseline, output, league=(runs, study), refill=(horizons, comparison)
+    )
 
 
 if __name__ == "__main__":

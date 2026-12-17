@@ -1,5 +1,6 @@
 /* Paired experiments */
-#lab-presets { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; }
+body:not(.has-horizon) .horizon-only { display: none !important; }
+#lab-presets { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 10px; }
 #lab-presets button, .lab-extremes button {
   font-weight: 500; border: 1px solid var(--line); border-radius: 9px; height: 43px;
   background: var(--panel); color: #c6ccd4;
@@ -111,7 +112,8 @@
   #lab-presets .glyph { width: 15px; }
   #lab-lines { margin-top: 22px; }
 }
-@media (max-width: 750px) {
+@media (max-width: 880px) {
+  #lab-presets { grid-template-columns: repeat(6,1fr); }
   #lab-presets button { font-size: 12px; flex-direction: column; height: 62px; }
   #lab-presets .glyph { width: 18px; }
   .lab-assumptions { font-size: 12px; padding: 15px 0; }
@@ -122,7 +124,7 @@
   #lab-custom { margin-top: 14px; }
   #lab-presets { grid-template-columns: repeat(6, 1fr); }
   #lab-presets button { grid-column: span 2; }
-  #lab-presets button:nth-child(n+4) { grid-column: span 3; flex-direction: row; height: 39px; }
+  #lab-presets button { height: 55px; }
   .lab-head { flex-wrap: wrap; }
   #lab-metric { flex: 1 0 auto; }
   #lab-metric button { flex: 1; }

@@ -9,12 +9,13 @@
       <div id="lab-presets" role="group" aria-label="Run an experiment">
         <button data-test="delay" data-icon="clock">Delay orders</button>
         <button data-test="depth" data-icon="depth">Cut depth</button>
-        <button data-test="fee" data-icon="fee">Raise fees</button>
+        <button data-test="refill" data-icon="repeat">Slow refill</button>
         <button data-test="crossing" data-icon="shuffle">Stop matching</button>
         <button data-test="rule" data-icon="regime">Use fixed rule</button>
+        <button data-test="horizon" data-icon="wave" class="horizon-only">Horizon PPO</button>
       </div>
       <div class="lab-assumptions">
-        <span><b>Control</b> Immediate fills · 100% depth · 2 bp fee · Matching on · Regime PPO</span>
+        <span><b>Control</b> <span id="lab-control"></span></span>
         <span><b>Test</b> <span id="lab-change"></span></span>
       </div>
       <div id="lab-progress" hidden>
@@ -76,7 +77,7 @@
       <dialog id="lab-dialog" aria-labelledby="lab-dialog-title">
         <form id="lab-form">
           <div class="panel-head"><h2 id="lab-dialog-title">Custom test</h2><button class="icon" id="lab-close" type="button" data-icon="close" aria-label="Close test settings"></button></div>
-          <p class="note">Change any combination of rules. The control market stays at its original settings.</p>
+          <p class="note">For a new trader in seat seven, the control uses Regime PPO under the same market rules. For market changes alone, the control uses the original settings.</p>
           <label class="slider-field"><span>Trading fee <output id="lab-fee-output"></output></span>
             <input type="range" id="lab-fee" min="0" max="30" step="1">
             <small>One basis point (bp) costs $1 for every $10,000 traded.</small>
@@ -87,7 +88,10 @@
           </label>
           <label class="field"><span>Delay fills by one step</span><input type="checkbox" role="switch" id="lab-delay"></label>
           <label class="field"><span>Match opposing orders</span><input type="checkbox" role="switch" id="lab-crossing"></label>
-          <label class="field"><span>Replace Regime PPO with its fixed rule</span><input type="checkbox" role="switch" id="lab-rule"></label>
+          <label class="field"><span>Slow refill of external depth</span><input type="checkbox" role="switch" id="lab-slow"></label>
+          <p class="note">Replenish 25% of missing liquidity each step.</p>
+          <label class="field horizon-only"><span>Use Horizon PPO in seat seven</span><input type="checkbox" role="switch" id="lab-horizon"></label>
+          <label class="field"><span>Use the forecast without PPO</span><input type="checkbox" role="switch" id="lab-rule"></label>
           <div class="drawer-actions">
             <button type="button" class="button secondary" id="lab-reset">Use control</button>
             <button type="submit" class="button primary" data-icon="play">Run test</button>

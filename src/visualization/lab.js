@@ -60,23 +60,24 @@ function runExperiment(input, paths, settings, controls, complete, fail) {
 function createLab(ui, bundle) {
   "use strict";
   const {$, icon, fmt, dollars, signed, pct, dot, colors, names, scenarios, pad, line} = ui;
-  const {models, report, league:{actors, tapes}} = bundle;
+  const {models, report, league:{actors, tapes, horizons}} = bundle;
   const {config:{market:base, steps}, seeds} = report;
-  const input = {models, actors, tapes, base};
+  const input = {models, actors, tapes, base, horizons};
   const markets = Object.keys(tapes);
   const paths = markets.flatMap(market => tapes[market].map((_,index) => ({market,index})));
   const control = Experiment.standard(base);
-  const presets = {delay:{delay:1}, depth:{depth:25}, fee:{fee:15}, crossing:{crossing:false}, rule:{rule:true}};
+  const presets = {delay:{delay:1}, depth:{depth:25}, refill:{refill:25}, crossing:{crossing:false},
+    rule:{rule:true}, horizon:{delay:1,refill:25,horizon:true}};
   const metrics = {net:"Net return", drawdown:"Max drawdown", cost:"Trading costs"};
-  const controls = [], cache = new Map();
+  const baselines = new Map(), cache = new Map();
   const keyFor = s => Object.keys(control).map(key => Number(s[key])).join("/");
   const indexFor = (market, i) => paths.findIndex(p => p.market === market && p.index === i);
-  let active, stop, results, completed = 0, selected = 0, seat = 6, fit = 0, metric = "net";
+  let active, baseline, stop, results, completed = 0, selected = 0, seat = 6, fit = 0, metric = "net";
   let rows, usable = false;
   const benefit = d => metric === "net" ? d : -d;
   const units = d => metric === "cost" ? dollars(d) : metric === "net" ? signed(d) : pct(d);
   const tone = d => Math.abs(d) < 1e-10 ? "" : benefit(d) > 0 ? "up" : "down";
-  const nameFor = i => i === 6 && active.rule ? "Filtered rule" : names[i];
+  const nameFor = i => i === 6 ? Experiment.trader(active) : names[i];
   const pathLabel = i => scenarios[paths[i].market][0] + " · Path " + pad(paths[i].index+1);
   const change = value => {
     const v = Math.abs(value) < 1e-10 ? 0 : value;
@@ -93,7 +94,7 @@ function createLab(ui, bundle) {
     settings.depth !== 100 && settings.depth + "% of original depth",
     settings.fee !== control.fee && settings.fee + " bp fee",
     !settings.crossing && "No internal matching",
-    settings.rule && "Filtered rule replaces Regime PPO",
+    settings.refill < 100 && "25% refill",
   ].filter(Boolean).join(" · ") || "Same as control";
 
   function initializeMap() {
@@ -165,7 +166,7 @@ function createLab(ui, bundle) {
       ? "Higher returns are better. "
       : metric === "drawdown" ? "Smaller peak-to-trough losses are better. " : "Lower costs are better. ") +
       (metric === "cost" ? "Costs include all fees, spread and impact." : "Changes are in percentage points (pp).") +
-      (active.rule ? " The first row compares Regime PPO with its fixed rule." : "");
+      (active.rule || active.horizon ? " Seat seven replaces Regime PPO. All other traders can respond." : "");
     $("lab-inspect").hidden = false;
     inspect();
   }
@@ -201,7 +202,7 @@ function createLab(ui, bundle) {
     if (!usable || $("lab").hidden) return;
     const width = $("lab-lines").clientWidth;
     if (!width) return;
-    const data = [control, active].map(s =>
+    const data = [baseline, active].map(s =>
       Experiment.replay(input, paths[selected], fit, s).map(f => f.accounts[seat].nav));
     const lo = Math.min(...data.flat()), hi = Math.max(...data.flat());
     const x = t => 70 + t / steps * (width-92);
@@ -251,15 +252,26 @@ function createLab(ui, bundle) {
 
   function run(s) {
     stop?.();
+    if (!horizons) s.horizon = false;
     active = s;
-    const key = keyFor(s);
+    baseline = Experiment.reference(base, s);
+    const key = keyFor(s), baselineKey = keyFor(baseline);
+    if (!baselines.has(baselineKey)) {
+      if (baselines.size >= 5) baselines.delete(baselines.keys().next().value);
+      baselines.set(baselineKey, cache.get(baselineKey)?.map(pairs => pairs.map(p => p.after)) || []);
+    }
+    const controls = baselines.get(baselineKey);
     for (const b of $("lab-presets").children) {
       b.setAttribute("aria-pressed", keyFor({...control,...presets[b.dataset.test]}) === key);
     }
     $("lab-seat").innerHTML = [6,0,1,2,3,4,5].map(i => `<option value="${i}">${nameFor(i)}</option>`).join("");
     $("lab-seat").value = seat;
     $("lab-dot").innerHTML = dot(colors[seat]);
-    $("lab-change").textContent = describe(active);
+    const policy = active.rule || active.horizon;
+    $("lab-control").textContent = policy
+      ? "Regime PPO · " + (baselineKey === keyFor(control) ? "Original market" : describe(baseline))
+      : "Immediate fills · 100% depth · 2 bp fee · Full refill · Matching on";
+    $("lab-change").textContent = policy ? nameFor(6) + " · Same market rules" : describe(active);
     if (cache.has(key)) {
       results = cache.get(key);
       return done();
@@ -374,7 +386,8 @@ function createLab(ui, bundle) {
   function fill(s) {
     $("lab-fee").value = s.fee;
     $("lab-depth").value = s.depth;
-    for (const name of ["delay","crossing","rule"]) $("lab-"+name).checked = !!s[name];
+    $("lab-slow").checked = s.refill === 25;
+    for (const name of ["delay","crossing","rule","horizon"]) $("lab-"+name).checked = !!s[name];
     sliders();
   }
   $("lab-fee").oninput = $("lab-depth").oninput = sliders;
@@ -385,7 +398,8 @@ function createLab(ui, bundle) {
     e.preventDefault();
     $("lab-dialog").close();
     run({delay:Number($("lab-delay").checked), fee:Number($("lab-fee").value), depth:Number($("lab-depth").value),
-      crossing:$("lab-crossing").checked, rule:$("lab-rule").checked});
+      crossing:$("lab-crossing").checked, rule:$("lab-rule").checked, horizon:$("lab-horizon").checked,
+      refill:$("lab-slow").checked ? 25 : 100});
   };
 
   function show(params) {

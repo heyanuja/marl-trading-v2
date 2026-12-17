@@ -32,6 +32,8 @@ const DemoLinks = (() => {
     fee:number(params,"fee",0,30,base.fee_bps),
     crossing:flag(params,"crossing",true),
     rule:flag(params,"rule",false),
+    refill:params.get("refill") === "25" ? 25 : 100,
+    horizon:flag(params,"horizon",false),
   });
   return {read, make, pick, number, flag, model, execution};
 })();

@@ -8,11 +8,11 @@ const links = require("../src/visualization/links.js");
 const html = fs.readFileSync(process.argv[2] || "demo.html", "utf-8");
 const {models,report,league} = JSON.parse(html.split('id="bundle">')[1].split("</script>")[0]);
 const {seeds,config:{market:base}} = report;
-const {actors,tapes,report:{seats}} = league;
-const input = {models,actors,tapes,base};
+const {actors,horizons,tapes,report:{seats}} = league;
+const input = {models,actors,horizons,tapes,base};
 const paths = Object.keys(tapes).map((market,i) => ({market,index:i+1}));
 const baseline = exp.standard(base);
-const settings = {...baseline,fee:9,delay:1,depth:25,rule:true,crossing:false};
+const settings = {...baseline,fee:9,delay:1,depth:25,rule:true,crossing:false,refill:25};
 const finish = generator => {
   let next;
   do { next = generator.next(); } while (!next.done);
@@ -23,7 +23,7 @@ for (const [i,path] of paths.entries()) {
   const trials = results[i];
   const cached = trials.map(x => x.before);
   assert.deepEqual(finish(exp.pairs(input,path,settings,cached)),trials);
-  assert.ok(finish(exp.pairs(input,path,baseline,cached)).every(({before,after}) => before === after));
+  assert.ok(finish(exp.pairs(input,path,baseline)).every(({before,after}) => before === after));
   for (const [j,trial] of trials.entries()) {
     const {before,after} = trial;
     assert.deepEqual(before[5],after[5]);
@@ -33,8 +33,8 @@ for (const [i,path] of paths.entries()) {
     for (const changed of [false,true]) {
       const outcomes = changed ? after : before;
       const frames = engine.simulate(tapes[path.market][path.index], models[j],
-        changed ? {...base,depth:.075,fee_bps:9} : base,
-        {challenger:actors[j],delay:+changed,crossing:!changed,rule:changed});
+        {...base,depth:.075,fee_bps:9},
+        {challenger:actors[j],delay:1,crossing:false,rule:changed,refill:.25});
       outcomes.forEach((outcome,k) => {
         const a = frames.at(-1).accounts[k];
         assert.equal(outcome.net,a.nav/base.initial_wealth-1);
@@ -55,6 +55,17 @@ for (const row of csv.slice(1)) {
   assert.equal(record.net_change_pp,100*(record.test_net-record.control_net));
   if (record.seat === 7) assert.equal(record.test_trader,"Filtered rule");
 }
+const slow = {...baseline,refill:25,delay:1};
+const horizon = {...slow,horizon:true};
+assert.deepEqual(exp.reference(base,horizon),slow);
+assert.deepEqual(exp.reference(base,slow),baseline);
+const testControl = finish(exp.pairs(input,paths[0],slow));
+const testHorizon = finish(exp.pairs(input,paths[0],horizon));
+testHorizon.forEach((pair,i) => {
+  assert.deepEqual(pair.before,testControl[i].after);
+  assert.notEqual(pair.after[6].net,pair.before[6].net);
+  assert.equal(pair.after[5].net,pair.before[5].net);
+});
 const hash = links.make("lab",{...settings,seed:101},baseline);
 const {params} = links.read(hash);
 assert.deepEqual(links.execution(params,base),settings);

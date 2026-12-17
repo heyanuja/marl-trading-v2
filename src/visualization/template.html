@@ -92,6 +92,11 @@
             <div id="beliefs" aria-label="Estimated market state"></div>
             <button id="belief-info" class="icon" data-icon="help" aria-label="Explain the state estimates"></button>
           </div>
+          <div id="refill-strip" hidden>
+            <span title="Percentage of the full external quote available before orders arrive">Available depth</span>
+            <div id="refill-assets"></div>
+            <button class="icon" id="refill-info" aria-label="Explain liquidity recovery" data-icon="help"></button>
+          </div>
           <div class="transport">
             <button class="button primary" id="play"></button>
             <button class="icon" id="rewind" aria-label="Back to start" title="Back to start" data-icon="rewind"></button>
@@ -192,6 +197,7 @@
         <article class="panel prose"><h2>Training protocol</h2>
           <p id="protocol"></p>
           <p class="league-only">Regime PPO trains against these frozen opponents for 240 updates. Simulated prices, trading costs, order delays and liquidity vary across batches. The challenger also penalizes downside. An adjustment for the inventory held before the order is used only to assign training credit.</p>
+          <p class="horizon-only">Horizon PPO replaces Regime PPO in the same seat. It sums up to four predicted moves after the fill and trained with a mix of full and slow refills. In a slow market, each asset recovers a quarter of its missing outside depth at each step. Only external fills deplete that depth.</p>
           <p>PPO stands for proximal policy optimization. A clipped objective limits the incentive for a policy to move too far from the behavior used to collect its most recent trades.</p>
           <p>The PPO actors share parameters across assets within one policy. They have separate weights and optimizers across traders. Centralized critics can also see summaries of competing portfolios during training.</p>
           <p>The growth reward is 100 × log(new value / old value). The defensive policy subtracts a squared penalty on negative rewards. All agents report the same financial metrics. All replays use deterministic actions.</p>
@@ -225,6 +231,10 @@
       <div id="league-options" class="league-only">
         <label class="field"><span>Match at mid-price</span><input type="checkbox" id="crossing" role="switch"></label>
         <p class="note">Fill opposing orders together before routing the remaining flow to external liquidity.</p>
+        <label class="field"><span>Slow liquidity refill</span><input type="checkbox" id="slow" role="switch"></label>
+        <p class="note">Replenish 25% of missing outside depth each step.</p>
+        <label class="field horizon-only"><span>Use Horizon PPO in seat seven</span><input type="checkbox" id="horizon" role="switch"></label>
+        <p class="note horizon-only">Use a four-move forecast and training with partial refills. The dashed line holds the market rules fixed and restores Regime PPO.</p>
         <label class="field"><span>Use fixed rule for seat 7</span><input type="checkbox" id="rule" role="switch"></label>
         <p class="note">Remove the learned adjustment while keeping the filter and the order threshold.</p>
       </div>
