@@ -83,11 +83,35 @@ const GameMarket = (() => {
     };
   }
 
+  // Three assets with seven possible orders each fit in two base-36 digits.
+  // The receiver replays the orders, so a link never supplies a trusted score.
+  function encodeRun(orders) {
+    if (orders.length !== turns) throw new Error("Finish the challenge before sharing a run");
+    return orders.map(order => {
+      if (order.length !== 3 || !order.every(x => Number.isInteger(x*3) && Math.abs(x) <= 1)) {
+        throw new Error("Unknown challenge order");
+      }
+      const n = order.reduce((acc,x) => acc*7 + (3+x*3), 0);
+      return n.toString(36).padStart(2,"0");
+    }).join("");
+  }
+
+  function decodeRun(code) {
+    if (typeof code !== "string" || code.length !== 2*turns || !/^[0-9a-z]+$/.test(code)) return null;
+    const orders = [];
+    for (let t = 0; t < code.length; t += 2) {
+      const n = parseInt(code.slice(t,t+2), 36);
+      if (n >= 343) return null;
+      orders.push([49,7,1].map(k => (Math.floor(n/k)%7 - 3) / 3));
+    }
+    return orders;
+  }
+
   function instantEffect(frame, seat = guest) {
     const trades = frame.accounts[seat].trades;
     return sum(trades.map(f => f.amount * (frame.prices[f.j] / f.price - 1) - f.cost));
   }
 
-  return {start, turns, guest, instantEffect};
+  return {start, turns, guest, instantEffect, encodeRun, decodeRun};
 })();
 if (typeof module !== "undefined") module.exports = GameMarket;

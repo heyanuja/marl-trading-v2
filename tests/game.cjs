@@ -59,6 +59,12 @@ for (let j=0; j<48; j++) {
     close(game.instantEffect(f), after.nav - prior.cash - prior.units.reduce((s,u,k)=>s+u*f.prices[k],0));
     validate(f);
   }
+  const encoded = game.encodeRun(g.orders);
+  assert.equal(encoded.length,48);
+  assert.deepEqual(game.decodeRun(encoded),g.orders);
+  const rival = start(code);
+  game.decodeRun(encoded).forEach(order => rival.advance(order));
+  assert.deepEqual(rival.frames, g.frames);
   scenarioSet.add(g.mode);
   assert.equal(g.depth,null);
   assert.throws(()=>g.advance([0,0,0]), /ended/);
@@ -89,6 +95,11 @@ for (const crossing of [false,true]) {
     if (!crossing) assert.ok(frames.every(f=>auction.flows(f,0).matched===0));
   }
 }
+for (const code of ["",undefined, "00".repeat(23), "zz".repeat(24), "0".repeat(48)+"x", "<>".repeat(24)]) {
+  assert.equal(game.decodeRun(code),null);
+}
+assert.throws(()=>game.encodeRun([]),/Finish/);
+assert.throws(()=>game.encodeRun(Array(24).fill([.5,0,-1])),/order/);
 assert.equal(scenarioSet.size,5);
 assert.ok(fills > 1000 && partial > 0 && noFill > 0);
 console.log(`Validated ${fills} fills, ${partial} oversubscribed asset auctions and ${noFill} empty asset auctions across five market types.`);
