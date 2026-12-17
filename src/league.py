@@ -31,8 +31,12 @@ class LeagueConfig:
     credit: float = 0.9
     ppo: PPOConfig = PPOConfig(prior_scale=6.0, entropy=0.002)
     signal: str = "regime"
+    horizon: int = 1
+    mixed_refill: bool = False
 
     def __post_init__(self):
+        if self.horizon not in (1, 4) or (self.horizon != 1 and self.signal != "regime"):
+            raise ValueError("The four-move forecast requires the regime signal")
         if self.signal not in SIGNALS:
             raise ValueError("Unknown signal")
         if min(self.markets, self.steps, self.assets) < 1 or self.seed < 0:
@@ -55,16 +59,29 @@ class Match:
     """All seats face the same book, latency and price path."""
 
     def __init__(
-        self, tape, config=STANDARD, *, delay=0, crossing=True, guest=False, warmup=None, signal="regime"
+        self,
+        tape,
+        config=STANDARD,
+        *,
+        delay=0,
+        crossing=True,
+        guest=False,
+        warmup=None,
+        signal="regime",
+        refill=1.0,
+        horizon=1,
     ):
         if signal not in SIGNALS:
             raise ValueError("Unknown signal")
+        if horizon not in (1, 4) or (horizon != 1 and signal != "regime"):
+            raise ValueError("The four-move forecast requires the regime signal")
+        self.horizon = horizon
         self.signal = signal
         if delay not in (0, 1):
             raise ValueError("Only immediate and one-step settlement are supported")
         book = CrossingMarket if crossing else MarketBatch
         self.guest = guest
-        self.book = book(tape, len(PLAYERS) + int(guest), config)
+        self.book = book(tape, len(PLAYERS) + int(guest), config, refill=refill)
         self.delay = delay
         self.pending = np.zeros(self.book.shape)
         self.filter = RegimeFilter(self.book.markets, self.book.assets)
@@ -82,7 +99,9 @@ class Match:
         local, pending = self.obs[:, REGIME], self.pending[:, REGIME]
         if self.signal == "blind":
             return self.filter.features(local, np.zeros_like(pending), 0)
-        fields = self.filter.features(local, pending, self.delay)
+        fields = self.filter.features(
+            local, pending, self.delay, horizon=self.horizon, remaining=self.book.tape.steps - self.book.t
+        )
         if self.signal == "rolling":
             fields[..., -6:-3] = (0.25, 0.5, 0.25)
             fields[..., -1] = rolling_forecast(local, self.delay)
@@ -156,7 +175,10 @@ class Challenger:
         mirror = rng.random(cfg.markets) < 0.5
         tape.prices[:, mirror] = 100**2 / tape.prices[:, mirror]
         book = replace(STANDARD, depth=rng.uniform(0.12, 0.5), fee_bps=rng.uniform(0, 6))
-        return Match(tape, book, delay=int(rng.random() < cfg.lag_probability), signal=cfg.signal)
+        delay = int(rng.random() < cfg.lag_probability)
+        # Draw last so all four conditions share the original tape and lag schedule.
+        refill = 0.25 if cfg.mixed_refill and rng.random() < 0.5 else 1.0
+        return Match(tape, book, delay=delay, signal=cfg.signal, refill=refill, horizon=cfg.horizon)
 
     def train_step(self):
         torch.set_rng_state(self.rng)

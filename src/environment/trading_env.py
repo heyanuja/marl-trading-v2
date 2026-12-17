@@ -63,9 +63,12 @@ class MarketBatch:
     and paid on execution, so an agent cannot mark up its own unsold inventory.
     """
 
-    def __init__(self, tape: Tape, agents: int, config=STANDARD):
+    def __init__(self, tape: Tape, agents: int, config=STANDARD, *, refill=1.0):
         if agents < 1:
             raise ValueError("At least one agent is required")
+        if not 0 < refill <= 1:
+            raise ValueError("The refill fraction must be in (0, 1]")
+        self.refill = refill
         self.tape, self.config = tape, config
         self.t = 0
         self.markets, self.assets = tape.prices.shape[1:]
@@ -80,6 +83,7 @@ class MarketBatch:
         self.buy_usage = self.sell_usage = np.zeros(self.shape)
         zero = np.zeros_like(self.mid)
         self.last_move = self.fast = self.slow = self.covariance = zero
+        self.available = np.ones_like(zero)
         self.variance = np.ones_like(zero)
         self.lag_energy = np.ones_like(zero)
 
@@ -90,9 +94,10 @@ class MarketBatch:
     @property
     def depth(self):
         # Terminal observations have no next quote.
-        return self.tape.depth[min(self.t, self.tape.steps - 1), :, None] * (
+        full = self.tape.depth[min(self.t, self.tape.steps - 1), :, None] * (
             self.config.initial_wealth * self.config.depth
         )
+        return full if self.refill == 1 else full * self.available
 
     def observe(self):
         cfg = self.config
@@ -166,6 +171,11 @@ class MarketBatch:
         holdings = self.units * old_mid
         offers = np.minimum(np.maximum(-orders, 0), holdings)
         bids, bought, sold, costs, crossed = self._clear(orders, offers, depth)
+        if self.refill < 1:
+            # Both sides share an asset's outside liquidity. Internal matches
+            # use none. Subtract actual outside usage before replenishing.
+            used = np.maximum(self.buy_usage, self.sell_usage)
+            self.available = self.refill + (1 - self.refill) * self.available * (1 - used)
         self.units = np.maximum(holdings - sold + bought, 0) / old_mid
         self.last_fill = (bought - sold) / budget
 

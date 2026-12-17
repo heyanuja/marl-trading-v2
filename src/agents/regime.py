@@ -38,14 +38,28 @@ class RegimeFilter:
         self.variance = 0.94 * self.variance + 0.06 * move**2
         self.last = move
 
-    def features(self, local, pending, delay):
+    def cumulative_forecast(self, delay, horizon, remaining):
+        """Sum only moves earned after execution and before the terminal mark."""
+        coefficient = self.phi
+        total = np.zeros_like(coefficient)
+        for k in range(min(remaining, horizon + delay)):
+            if k >= delay:
+                total += coefficient
+            coefficient = self.phi * (self.transition @ coefficient)
+        return (self.probabilities @ total)[:, None] * self.last
+
+    def features(self, local, pending, delay, *, horizon=1, remaining=None):
         """Append the three beliefs, timing, in-flight order and actionable forecast."""
         rows, assets = self.last.shape
         fields = np.empty((rows, assets, 6), dtype=np.float32)
         fields[..., :3] = self.probabilities[:, None]
         fields[..., 3] = delay
         fields[..., 4] = pending
-        if delay:
+        if horizon > 1:
+            if remaining is None:
+                raise ValueError("Supply remaining steps for a multi-step forecast")
+            fields[..., 5] = self.cumulative_forecast(delay, horizon, remaining)
+        elif delay:
             # The first move is earned by the old portfolio. Predict the second.
             coefficient = self.probabilities @ (self.phi * (self.transition @ self.phi))
             fields[..., 5] = coefficient[:, None] * self.last

@@ -30,20 +30,21 @@ def configuration(arm, seed):
 
 
 def fit(job):
-    directory, arm, seed = job
+    directory, arm, cfg = job
+    seed = cfg.seed
     torch.set_num_threads(1)
-    run = Challenger(configuration(arm, seed))
+    run = Challenger(cfg)
     for _ in range(UPDATES):
         run.train_step()
     run.save(directory / arm / f"seed-{seed}.pt")
     print(f"Fitted {arm} on seed {seed}", flush=True)
 
 
-def train(directory, jobs):
+def train(directory, jobs, *, arms=CONTROLS, configure=configuration):
     tasks = []
-    for arm in CONTROLS:
+    for arm in arms:
         (directory / arm).mkdir()
-        tasks.extend((directory, arm, seed) for seed in SEEDS)
+        tasks.extend((directory, arm, configure(arm, seed)) for seed in SEEDS)
     if jobs == 1:
         for task in tasks:
             fit(task)
@@ -52,14 +53,14 @@ def train(directory, jobs):
             list(pool.map(fit, tasks))
 
 
-def load_runs(directory):
+def load_runs(directory, *, arms=CONTROLS, configure=configuration):
     populations = []
     for seed in SEEDS:
         models = {}
-        for arm in ("regime", *CONTROLS):
+        for arm in ("regime", *arms):
             folder = BASE if arm == "regime" else directory / arm
             run = Challenger.load(folder / f"seed-{seed}.pt")
-            if run.config != configuration(arm, seed) or len(run.history) != UPDATES:
+            if run.config != configure(arm, seed) or len(run.history) != UPDATES:
                 raise ValueError(f"Unexpected {arm} fit for seed {seed}")
             models[arm] = run
         delays = [row["delay"] for row in models["regime"].history]
