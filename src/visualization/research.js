@@ -167,7 +167,16 @@ function createResearch(ui, league, openPath) {
       "Each account starts with $10,000 split equally between cash and three assets. We average the five trained populations per path before resampling paths within each scenario. These markets deliberately include predictable patterns.";
   }
 
-  function show() {
+  function show(params) {
+    if (params) {
+      sample = DemoLinks.pick(params,"sample",Object.keys(label),"synthetic");
+      timing = DemoLinks.pick(params,"timing",["immediate","delayed"],"delayed");
+      detail = DemoLinks.number(params,"part",0,parts.length-1,0);
+      for (const id of ["opponent","jump-variant","refit-model","refit-mix"]) {
+        const values = Array.from($(id).options, opt => opt.value);
+        $(id).value = DemoLinks.pick(params,id,values,id === "opponent" && historical() ? "hold" : values[0]);
+      }
+    }
     $("sample").value = sample;
     for (const node of $("test-timing").children) node.setAttribute("aria-pressed", (node.dataset.lag === "1") === (timing === "delayed"));
     const row = results();
@@ -230,5 +239,11 @@ function createResearch(ui, league, openPath) {
     }
     return rows;
   }
-  return {show, exportRows};
+  function hash() {
+    return DemoLinks.make("research",{sample, timing, part:detail, opponent:$("opponent").value,
+      "jump-variant":$("jump-variant").value, "refit-model":$("refit-model").value, "refit-mix":$("refit-mix").value},
+      {timing:"delayed",part:0,opponent:historical() ? "hold" : "growth",
+        "jump-variant":"crash","refit-model":"blind","refit-mix":"balanced"});
+  }
+  return {show, hash, exportRows};
 }

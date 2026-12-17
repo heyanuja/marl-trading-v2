@@ -30,6 +30,11 @@
     noise: ["Pure noise", "Prices have no predictable drift. Trading still costs money."],
   };
   const icons = {
+    lab: "M9 3h6m-5 0v6l-7 10q-1 2 2 2h14q3 0 2-2L14 9V3M7 14h10",
+    clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+    depth: "M3 6l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 18l9 4 9-4",
+    fee: "M4 20L20 4M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+    link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
     game: "M8 7h8q4 0 5 6l1 5q-1 4-5 0l-2-2H9l-2 2q-4 4-5 0l1-5q1-6 5-6z M6 12h4M8 10v4m7-2h.1m2-2h.1",
     help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9q0-3 3-3t3 3q0 2-2 3t-1 2m0 3h.1",
     regime: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 3v4m0 10v4M3 12h4m10 0h4m-12 2 2-4 4-2-2 4z",
@@ -678,6 +683,7 @@
 
   const ui = { $, fmt, dollars, signed, pct, tone, icon, dot, pad, line, colors, assetColors, assetNames,
     scenarios, names:league?.report.seats || originalSeats };
+  const lab = league && createLab(ui, bundle);
   const challenge = league && createChallenge(ui, models[0], league.actors[0], base);
   const research = league && createResearch(ui, league, (scenario, timing) => {
     market = scenario;
@@ -687,7 +693,7 @@
     recalculate(); location.hash = "replay";
   });
   if (league) {
-    document.querySelector(".version").textContent = $("build").textContent = "v2.1";
+    document.querySelector(".version").textContent = $("build").textContent = "v2.2";
     $("benchmark-title").textContent = "Original six-trader study";
     $("method-sub").textContent = "Three trained policies and four rules compete for the same liquidity.";
     $("market-method").textContent = "In the seven-trader market, opposing orders match at mid-price and pay a fee. Unmatched demand shares external depth and pays additional spread and impact costs. The original six-trader book routes all orders externally.";
@@ -704,6 +710,8 @@
           trade.decided < 0 ? "" : trade.decided + 1,settings.expanded && settings.crossing && settings.shared,
           settings.expanded && settings.rule,seats.length]);
       });
+    } else if (page === "lab") {
+      rows = lab.exportRows();
     } else if (page === "challenge") {
       rows = challenge.exportRows();
     } else if (page === "research") {
@@ -728,31 +736,119 @@
   }
   $("export").onclick = download;
 
+  function readReplay(params) {
+    const {pick, flag, number, model, execution} = DemoLinks;
+    market = pick(params,"market",Object.keys(scenarios),"rotation");
+    const expanded = flag(params,"expanded",true);
+    settings = {...defaults(), ...execution(params,base), expanded, model:model(params,seeds),
+      shared:flag(params,"shared",true), shock:flag(params,"shock",false)};
+    if (!expanded) Object.assign(settings, {delay:0,rule:false,crossing:false});
+    const source = expanded ? league : bundle;
+    path = number(params,"path",1,source.tapes[market].length,1)-1;
+    seat = number(params,"seat",1,expanded ? 7 : 6,expanded ? 7 : 1)-1;
+    step = number(params,"step",0,steps,steps);
+    outcome = market === "shock" ? pick(params,"event",["crash","rally","neutral"],"crash") : "crash";
+    view = pick(params,"view",["equity","drawdown","prices","flow"],"equity");
+    flowAsset = number(params,"asset",1,assets,1)-1;
+    solo = flag(params,"solo",false);
+    $("scenario").value = market;
+    recalculate();
+  }
+
+  function replayHash() {
+    const {model, ...rest} = settings;
+    return DemoLinks.make("replay",{market, path:path+1, seat:seat+1, seed:seeds[model], step, view,
+      asset:view === "flow" ? flowAsset+1 : null, event:market === "shock" ? outcome : null, solo, ...rest},
+      {...defaults(), step:steps, view:"equity", solo:false, event:"crash"});
+  }
+
+  function sharePage() {
+    if (page === "replay") { pause(); render(); }
+    const link = $("share-url");
+    let title, description, hash;
+    if (page === "lab") {
+      title = "Share this experiment";
+      description = "Open the same test, price path, trader and training seed. The experiment reruns in the browser.";
+      hash = lab.hash();
+    } else if (page === "challenge") {
+      title = challenge.closed() ? "Challenge a friend" : "Share this market";
+      description = challenge.closed()
+        ? "The link includes your 24 rounds of orders. Your friend plays the same market, then sees how both runs finished."
+        : "Your friend starts from round one with the same prices and liquidity. The link includes only the market code.";
+      hash = challenge.hash();
+    } else if (page === "research") {
+      title = "Share this comparison";
+      description = "Open the same research sample, execution timing and comparison settings.";
+      hash = research.hash();
+    } else {
+      title = "Share this replay";
+      description = "Open this exact step with your selected trader, chart and market settings.";
+      hash = replayHash();
+    }
+    $("share-title").textContent = title;
+    $("share-detail").textContent = description;
+    $("share-status").textContent = "";
+    link.value = "https://heyanuja.github.io/marl-trading-v2/" + hash;
+    $("share-dialog").showModal();
+    $("share-copy").focus();
+  }
+  $("share").onclick = sharePage;
+  $("share-close").onclick = () => $("share-dialog").close();
+  $("share-url").onclick = e => e.target.select();
+  $("share-copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("share-url").value);
+      $("share-status").textContent = "Link copied";
+    } catch {
+      $("share-url").select();
+      $("share-status").textContent = "Link selected. Use your device’s Copy command.";
+    }
+  };
+
   function route() {
     pause();
     const pages = ["replay", "benchmarks", "method"];
-    if (league) pages.push("challenge", "research");
-    page = pages.includes(location.hash.slice(1)) ? location.hash.slice(1) : "replay";
+    if (league) pages.push("challenge", "lab", "research");
+    const {name,params} = league ? DemoLinks.read(location.hash) : {name:location.hash.slice(1)};
+    page = pages.includes(name) ? name : "replay";
     for (const p of pages) $(p).hidden = p !== page;
     document.querySelectorAll("nav a").forEach(el => {
       if (el.hash === "#" + (league && page === "benchmarks" ? "research" : page)) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
     });
+    $("share").hidden = !league || page === "method" || page === "benchmarks";
     $("export").hidden = page === "method";
+    $("export").disabled = false;
     $("export").title = page === "replay" ? "Export every step, trader and asset for this path" :
+      page === "lab" ? "Export both outcomes for every path, seed and trader" :
       page === "challenge" ? "Export completed rounds" : "Export benchmark summaries";
     $("context").textContent = page === "research" || page === "method" ? "Runs locally" : "Synthetic market";
-    if (page === "challenge") challenge.show();
-    if (page === "research") research.show();
+    if (page === "lab") lab.show(params);
+    if (page === "challenge") challenge.show(params);
+    if (page === "research") research.show(params);
     document.title = "MARL Trading · " + $(page).querySelector("h1").textContent;
     if (page === "benchmarks") renderBenchmark();
-    if (page === "replay") render();
+    if (page === "replay") {
+      if (name === "replay" && params) readReplay(params);
+      else render();
+    }
     window.scrollTo(0,0);
   }
+  // Keep Back useful after exploring a shared experiment and opening a path.
+  document.addEventListener("click", e => {
+    const anchor = e.target.closest("a[href^='#']");
+    if (!league || !anchor || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const hash = page === "research" ? research.hash() :
+      page === "replay" ? replayHash() : null;
+    if (hash && anchor.hash.split("?")[0] !== "#" + page) {
+      try { history.replaceState(null,"",hash); } catch { /* File origins may restrict history. */ }
+    }
+  });
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => {
     if (page === "replay") drawChart();
     if (page === "challenge") challenge.resize();
+    if (page === "lab") lab.resize();
     if (page === "benchmarks") renderTraining();
   });
   recalculate();

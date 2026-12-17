@@ -99,6 +99,11 @@ def test_portable_demo_matches_sources_and_saved_experiment(tmp_path):
         "challenge.js",
         "auction.js",
         "research.js",
+        "experiment.js",
+        "links.js",
+        "lab.css",
+        "lab.html",
+        "lab.js",
     ):
         assert (ROOT / "src" / "visualization" / filename).read_text(encoding="utf-8") in html
     assert "{{" not in html

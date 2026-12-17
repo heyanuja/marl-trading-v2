@@ -6,9 +6,15 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Explore a simulated market with trained PPO traders, inspect their orders, and compare strategies under different execution conditions.">
   <title>MARL Trading · Market replay</title>
+  <meta property="og:title" content="MARL Trading · Can you beat seven agents?">
+  <meta property="og:description" content="Trade a simulated $10,000 over 24 rounds, test market rules and see how trained agents respond.">
+  <meta property="og:image" content="https://heyanuja.github.io/marl-trading-v2/preview.png">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c4fb65'/%3E%3Cpath d='M4 23l8-14 4 9 8-9v14' fill='none' stroke='%230e1110' stroke-width='4'/%3E%3C/svg%3E">
   <style>{{style.css}}
-{{league.css}}</style>
+{{league.css}}
+{{lab.css}}</style>
 </head>
 <body>
   <header class="mast">
@@ -20,12 +26,14 @@
       <nav aria-label="Main">
         <a href="#replay" data-icon="chart">Replay</a>
         <a class="league-only" href="#challenge" data-icon="game">Challenge</a>
+        <a class="league-only" href="#lab" data-icon="lab">Lab</a>
         <a class="league-only" href="#research" data-icon="bars">Research</a>
         <a class="legacy-only" href="#benchmarks" data-icon="bars">Benchmarks</a>
         <a href="#method" data-icon="book">Method</a>
       </nav>
       <div class="mast-end">
         <span class="sim-label"><i></i> <span id="context">Synthetic market</span></span>
+        <button class="button secondary league-only" id="share" data-icon="link" aria-haspopup="dialog" aria-label="Share">Share</button>
         <button aria-label="Export CSV" id="export" class="button secondary" data-icon="download">Export CSV</button>
       </div>
     </div>
@@ -115,6 +123,7 @@
     </section>
 
 {{challenge.html}}
+{{lab.html}}
 {{research.html}}
     <section id="benchmarks" aria-labelledby="benchmark-title" hidden>
       <div class="page-head"><div><h1 id="benchmark-title">Benchmarks</h1><p id="test-caption"></p></div>
@@ -233,9 +242,19 @@
       <button class="button primary" id="jump">View this step</button>
     </article>
   </dialog>
+  <dialog id="share-dialog" aria-labelledby="share-title"><article>
+    <div class="panel-head"><h2 id="share-title">Share</h2><button class="icon" id="share-close" aria-label="Close sharing" data-icon="close"></button></div>
+    <p class="note" id="share-detail"></p>
+    <input type="text" readonly id="share-url" aria-label="Public demo link">
+    <button class="button primary" id="share-copy" data-icon="link">Copy link</button>
+    <p id="share-status" role="status"></p>
+  </article></dialog>
   <div id="live" class="sr-only" aria-live="polite"></div>
   <script type="application/json" id="bundle">{{data}}</script>
-  <script>{{engine.js}}</script>
+  <script id="policy-engine">{{engine.js}}</script>
+  <script id="experiment-engine">{{experiment.js}}</script>
+  <script>{{links.js}}</script>
+  <script>{{lab.js}}</script>
   <script>{{auction.js}}</script>
   <script>{{match.js}}</script>
   <script>{{challenge.js}}</script>

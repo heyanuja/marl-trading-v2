@@ -495,3 +495,41 @@
   .seed-row span, .seed-row span:last-child { font-size: 12px; }
   .refit-study h2 { font-size: 20px; }
 }
+
+/* Navigation and shared market links */
+.expanded .mast-end { gap: 10px; }
+.expanded .sim-label { margin-right: 8px; }
+#share-dialog article { padding: 0 24px 24px; }
+#share-url { cursor: text; width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 13px; margin: 18px 0 12px; font: 12px var(--mono); }
+#share-copy { width: 100%; }
+#share-status:not(:empty) { margin-top: 12px; font-size: 13px; text-align: center; }
+#invite { margin-top: 10px; width: 100%; }
+#match-invite { padding: 13px 17px; border: 1px solid #456034; background: #c0f76b09; color: #caeea7; border-radius: 10px; margin-bottom: var(--gap); }
+@media (max-width: 1310px) {
+  .expanded .sim-label { display: none; }
+}
+@media (min-width: 691px) and (max-width: 1090px) {
+  .expanded .mast-inner { gap: 15px; }
+  .expanded nav { gap: 14px; }
+  .expanded #share { padding: 0; gap: 0; font-size: 0; width: 36px; }
+}
+@media (min-width: 691px) and (max-width: 965px) {
+  .expanded #export { padding: 0; gap: 0; font-size: 0; width: 36px; }
+  .expanded .mast-end { gap: 7px; }
+  .expanded nav { gap: 10px; }
+}
+@media (min-width: 691px) and (max-width: 840px) {
+  .expanded nav .glyph { display: none; }
+}
+@media (max-width: 520px) {
+  .expanded nav .glyph { display: none; }
+  .expanded #share { padding: 0; gap: 0; font-size: 0; width: 34px; }
+  .expanded .mast-end { gap: 7px; }
+}
+@media (max-width: 405px) {
+  .expanded #export { padding: 0; gap: 0; font-size: 0; width: 34px; }
+}
+@media (max-width: 350px) {
+  .expanded nav { gap: 2px; }
+  .expanded nav a { font-size: 11px; }
+}

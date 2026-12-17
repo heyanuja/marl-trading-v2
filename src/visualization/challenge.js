@@ -10,6 +10,7 @@ function createChallenge(ui, models, challenger, config) {
   const start = config.initial_wealth;
   const signedCash = x => (x < -.005 ? "−" : x >= .005 ? "+" : "") + dollars(Math.abs(x));
   const randomCode = () => crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8,"0").toUpperCase();
+  let rival, rivalRun;
   let game, draft, view = "prices", alt, layout, focused = -1;
   const last = () => game.frames.at(-1);
   const current = () => last().accounts[guest];
@@ -18,7 +19,12 @@ function createChallenge(ui, models, challenger, config) {
   const byValue = () => seatNames.map((_, i) => i)
     .sort((a,b) => last().accounts[b].nav - last().accounts[a].nav || (b === guest) - (a === guest));
 
-  function newGame(code = randomCode()) {
+  function newGame(code = randomCode(), run = null) {
+    rival = run;
+    rivalRun = null;
+    $("match-invite").hidden = !rival;
+    $("match-invite").textContent = rival
+      ? "A friend challenged you. You’ll both face the same prices and liquidity. Compare scores after round 24." : "";
     game = GameMarket.start(code, models, config, challenger);
     draft = [0,0,0];
     alt = null;
@@ -61,7 +67,8 @@ function createChallenge(ui, models, challenger, config) {
     modal("Start a new market?", "<p>This will end the current challenge and reset all eight accounts.</p>", "New market", () => newGame());
   };
   $("fresh").onclick = () => newGame();
-  $("rematch").onclick = () => newGame(game.code);
+  $("rematch").onclick = () => newGame(game.code, rival);
+  $("invite").onclick = () => $("share").click();
   $("to-review").onclick = () => $("review").scrollIntoView({block:"center"});
   $("finish").onclick = () => modal("Hold to the end?", `
     <p>Your current holdings will stay in place for the remaining ${turns - last().t} round${last().t === turns-1 ? "" : "s"}. Unsubmitted orders will be cleared. Other agents will continue trading.</p>`,
@@ -263,9 +270,20 @@ function createChallenge(ui, models, challenger, config) {
       metric("Trading costs", dollars(a.cost)) +
       metric("Matched with agents", a.filled > .005 ? pct(a.crossed/a.filled,1) : "—");
     const turnsWithTrades = game.frames.filter(f => f.accounts[guest].trades.some(t => Math.abs(t.amount) > .005));
-    $("review").hidden = $("to-review").hidden = !turnsWithTrades.length;
-    if (!turnsWithTrades.length) return;
-    $("skip-turn").innerHTML = '<option value="delay">1-step delay</option><option value="hold">Hold all rounds</option>' +
+    if (rival) {
+      const match = GameMarket.start(game.code, models, config, challenger);
+      rival.forEach(order => match.advance(order));
+      rivalRun = match.frames;
+      const other = rivalRun.at(-1).accounts[guest].nav;
+      const margin = a.nav - other;
+      const verdict = Math.abs(margin) < .005 ? "You tied." :
+        `You finished ${dollars(Math.abs(margin))} ${margin > 0 ? "ahead" : "behind"}.`;
+      $("match-invite").textContent = `${verdict} Your score ${dollars(a.nav)} · Friend’s score ${dollars(other)}`;
+    }
+    $("review").hidden = $("to-review").hidden = !turnsWithTrades.length && !rival;
+    if ($("review").hidden) return;
+    $("skip-turn").innerHTML = (rival ? '<option value="friend">Friend’s run</option>' : "") +
+      '<option value="delay">1-step delay</option><option value="hold">Hold all rounds</option>' +
       turnsWithTrades.map(f => `<option value="${f.t}">Skip round ${pad(f.t)}</option>`).join("");
     review();
   }
@@ -273,16 +291,18 @@ function createChallenge(ui, models, challenger, config) {
   function review() {
     const choice = $("skip-turn").value;
     const wait = choice === "delay", hold = choice === "hold";
-    alt = wait ? game.delayed() : hold ? game.hold() : game.skip(Number(choice));
+    const friend = choice === "friend";
+    alt = friend ? rivalRun : wait ? game.delayed() : hold ? game.hold() : game.skip(Number(choice));
     const accounts = alt.at(-1).accounts;
     const value = accounts[guest].nav, change = value - current().nav;
     const rank = 1 + accounts.filter(a => a.nav > value + .005).length;
     const outcome = Math.abs(change) < .005 ? "Unchanged equity" :
       dollars(Math.abs(change)) + (change > 0 ? " more" : " less") + " than your actual result";
-    $("review-result").innerHTML = `Replay rank ${rank} of 8
+    $("review-result").innerHTML = `${friend ? "Friend’s rank" : "Replay rank"} ${rank} of 8
       <strong class="${tone(change)}">${dollars(value)}</strong>${outcome}`;
-    $("review-key").innerHTML = "<i></i>" + (wait ? "Delayed" : hold ? "Held" : "Skipped round " + choice);
-    $("review-explain").textContent = wait ?
+    $("review-key").innerHTML = "<i></i>" + (friend ? "Friend" : wait ? "Delayed" : hold ? "Held" : "Skipped round " + choice);
+    $("review-explain").textContent = friend ?
+      "Your friend’s orders ran in a separate auction with the same market code and the same seven policies. Each run has its own fills and costs." : wait ?
       "Everyone’s orders wait one round. Prices and your requested percentages stay fixed. The agents decide again, and orders from round 24 expire." :
       hold ? "Keep your starting assets and cash throughout the same market. The seven agents respond to the change in order flow." :
       "Skip all orders in round " + choice + ". Keep your later order percentages and the prices fixed. All agents respond to the new fills.";
@@ -337,7 +357,19 @@ function createChallenge(ui, models, challenger, config) {
     return rows;
   }
   return {
-    show() { if (!game) newGame(); else { chart(); reviewChart(); } },
+    show(params) {
+      const code = params?.get("market")?.toUpperCase();
+      const run = params?.get("run");
+      const orders = GameMarket.decodeRun(run);
+      if (/^[0-9A-F]{8}$/.test(code) && (game?.code !== code || (orders ? run : null) !== (rival && GameMarket.encodeRun(rival)))) {
+        newGame(code,orders);
+      } else if (!game) newGame();
+      else { chart(); reviewChart(); }
+    },
+    closed,
+    hash() {
+      return DemoLinks.make("challenge",{market:game.code, run:closed() ? GameMarket.encodeRun(game.orders) : null});
+    },
     resize() { if (game) { chart(); reviewChart(); } },
     exportRows,
   };
