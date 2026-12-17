@@ -4,19 +4,17 @@
 
 Seven traders compete for liquidity in a simulated market. Play against them, follow an order from proposal to fill, or examine how the same policy behaves on historical industry returns.
 
-**[Open the offline demo](demo.html)** · [Watch the 39-second tour](docs/walkthrough.mp4) · [Research brief](output/pdf/when-orders-wait.pdf) · [Study and limitations](docs/transfer.md) · [Executed notebook](notebooks/transfer.ipynb)
+**[Play the demo ↗](https://heyanuja.github.io/marl-trading-v2/#challenge)** · [Watch the 39-second tour](docs/walkthrough.mp4) · [Research brief](output/pdf/when-orders-wait.pdf) · [Study](docs/transfer.md) · [Notebook](notebooks/transfer.ipynb)
 
-[![Trading challenge at round twelve, with the price history, order choices, fills and eight ranked accounts.](docs/trading-challenge.png)](demo.html#challenge)
+[![Trading challenge at round twelve, with the price history, order choices, fills and eight ranked accounts.](docs/trading-challenge.png)](https://heyanuja.github.io/marl-trading-v2/#challenge)
 
-## Try it in a minute
+## Try it
 
-Download the **raw** [demo.html](demo.html) file and open it in a browser. The trained policies, market simulator, aggregate results and downloadable research brief are bundled inside. No server, accounts or network connection required.
+- **[Challenge](https://heyanuja.github.io/marl-trading-v2/#challenge)** · Trade $10,000 against seven agents for 24 rounds. At the close, replay your orders with a one-round delay.
+- **[Replay](https://heyanuja.github.io/marl-trading-v2/#replay)** · Pick a trader and open **Order flow** to see who filled each side of a trade.
+- **[Research](https://heyanuja.github.io/marl-trading-v2/#research)** · Switch from simulated prices to historical returns. See where the advantage disappears.
 
-1. **Challenge** · Enter market code `ACDC1000` to try the market pictured above. Sell 5% in A, buy 10% in B and advance. Choose **Hold to the end** for a quick finish. Under **Replay your decisions**, see how much a one-round wait would have changed your balance and rank.
-2. **Replay** · Pick **Mean reversion** and switch to **1-step delay**. Click a trader or a fill. Try **Order flow** to see which orders crossed directly, then turn off matching in **Settings** and rerun the same prices.
-3. **Research** · Compare simulated and historical returns. Change **Downward jumps only** to **Equal crashes and rallies** in the follow-up experiment. The learned adjustment changes from helping to hurting.
-
-The challenge uses 24 rounds, 32 prior price moves and a separate random generator. Its market code fixes prices and liquidity. Your actions change everyone's fills. The research uses 96-step episodes and separate evaluation paths.
+Everything runs in your browser. For offline use, [download the raw HTML](https://github.com/heyanuja/marl-trading-v2/raw/refs/heads/main/demo.html) and open it locally.
 
 ## What the research found
 
@@ -35,7 +33,7 @@ Each return is the mean change in account value after costs over one episode. Th
 
 **Where did the lead go?** The largest synthetic gain came in reversals. The fixed forecast alone also did well there. On [historical industry returns](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_5_ind_port.html), the delayed challenger held 83.8% cash on average. It had smaller drawdowns than buy-and-hold but missed much of the market’s rise. The [study](docs/transfer.md) breaks the return gap into exposure, timing, asset selection and trading costs.
 
-[![Order flow through the matching auction. Opposing orders trade at mid and the unmatched amount goes to the outside market.](docs/order-flow.png)](demo.html#replay)
+[![Order flow through the matching auction. Opposing orders trade at mid and the unmatched amount goes to the outside market.](docs/order-flow.png)](https://heyanuja.github.io/marl-trading-v2/#replay)
 
 ## Reproduce the results
 
